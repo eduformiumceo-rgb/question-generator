@@ -17,6 +17,8 @@
  */
 import { IMAGE_SIZES, isSafeImageDataUrl, imageSizeKey } from "./imageUtils.js";
 import { diagramGuideText, renderDiagramTemplate } from "./diagramRegistry.js";
+import { isSafeGeneratedSVG } from "./svgSafety.js";
+export { isSafeGeneratedSVG };   // the allowlist lives in svgSafety.js (the server uses it too); re-exported so existing imports keep working
 import { classWithProgramme, termCell, yearCell } from "./shsLevel.js";
 import { imageAlign, imagePlacement, diagramDrawing, figureLabels, captionText } from "./examFigures.js";
 import { figureLines, hasPartFigureLines, ownerImageOk, ownerDrawing } from "./partFigures.js";
@@ -1317,53 +1319,6 @@ export function renderExamHTML(examData, meta = {}, mode = "paper") {
   <script>${PAGINATE_SCRIPT}</script>
 </body>
 </html>`;
-}
-
-/**
- * Strict allowlist check on any SVG before it is inlined into the printable
- * page. Only drawing elements and presentation attributes pass: no script,
- * foreignObject, style blocks, event handlers, external references or
- * anything the parser can't account for. Anything that fails is treated as
- * "not drawable" and falls back to the text placeholder.
- */
-const SVG_TAGS = new Set(["svg", "g", "defs", "line", "rect", "circle", "ellipse", "polyline", "polygon", "path", "text", "tspan", "textpath", "title", "desc", "pattern", "marker"]);
-const SVG_ATTRS = new Set([
-  "xmlns", "xmlns:xlink", "viewbox", "width", "height", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "d", "points",
-  "fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "stroke-opacity", "fill-opacity", "opacity", "fill-rule",
-  "transform", "font-family", "font-size", "font-weight", "font-style", "text-anchor", "dominant-baseline", "dx", "dy", "paint-order",
-  "letter-spacing", "textlength", "lengthadjust", "startoffset", "id", "role", "aria-label", "preserveaspectratio", "patternunits", "orient",
-  "markerwidth", "markerheight", "refx", "refy", "marker-end", "marker-start", "href", "xlink:href",
-]);
-export function isSafeGeneratedSVG(svg) {
-  if (typeof svg !== "string" || svg.length > 20000) return false;
-  const trimmed = svg.trim();
-  if (!/^<svg[\s>]/i.test(trimmed) || !/<\/svg>\s*$/i.test(trimmed)) return false;
-  if (/javascript:|data:|<!|<\?|&#x?0*(?:106|74|6a)/i.test(trimmed)) return false;
-  const tagRe = /<\s*(\/?)\s*([A-Za-z][\w:.-]*)([^<>]*)>/g;
-  const leftover = trimmed.replace(tagRe, "");
-  if (leftover.includes("<")) return false; // a "<" the tag scanner could not account for
-  let m;
-  while ((m = tagRe.exec(trimmed))) {
-    const [, closing, rawName, rawAttrs] = m;
-    if (!SVG_TAGS.has(rawName.toLowerCase())) return false;
-    if (closing) continue;
-    const attrRe = /([^\s=/"']+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-    let a;
-    const rest = rawAttrs.replace(attrRe, (full, name, v1, v2) => {
-      const n = name.toLowerCase(), v = (v1 ?? v2 ?? "").trim();
-      if (!SVG_ATTRS.has(n)) { a = false; return ""; }
-      if ((n === "href" || n === "xlink:href") && !v.startsWith("#")) { a = false; return ""; }
-      if (n === "xmlns" || n === "xmlns:xlink") {
-        if (v !== "http://www.w3.org/2000/svg" && v !== "http://www.w3.org/1999/xlink") a = false;
-        return "";
-      }
-      if (/url\(\s*(?!#)/i.test(v) || /^\s*(?:https?:|\/\/)/i.test(v)) { a = false; return ""; }
-      return "";
-    });
-    if (a === false) return false;
-    if (rest.replace(/[\s/]/g, "")) return false; // unquoted or malformed attribute
-  }
-  return true;
 }
 
 /**

@@ -53,6 +53,9 @@ import { buildSectionPrompt } from "../_shared/examPrompt.js";
 import { getBeceProfile, beceSections } from "../_shared/beceStyle.js";
 import { getWassceProfile, wassceSections, repairExamSection, checkExamSection, renumberExamSections } from "../_shared/wassceStyle.js";
 import { callFreeAI } from "../_shared/freeGeneration.js";
+import { findFigureGaps, NEEDS_REAL_PICTURE } from "../_shared/figureContract.js";
+import { renderDiagramTemplate, describeTemplatesForPrompt, candidateTemplates } from "../_shared/diagramRegistry.js";
+import { lintFigureSVG, requiredLabels, isSafeGeneratedSVG } from "../_shared/svgSafety.js";
 import { repairLatexJson } from "../_shared/mathJson.js";
 import { FREE_TIER_MAX_SECTIONS, FREE_TIER_MAX_TOTAL_QUESTIONS, FREE_TIER_ALLOWED_TYPES, FREE_TIER_DAILY_LIMIT } from "../_shared/freeTierLimits.js";
 
@@ -389,10 +392,10 @@ function stripEmDashes(obj) {
 /** Generates ONE section, retrying up to MAX_SECTION_ATTEMPTS on parse/shape failure. */
 async function generateSection(env, cfg, section, isFirstSection, aiStrategy) {
   const expectedSectionMarks = Number(section.questionCount) * Number(section.marksPerQuestion);
-  let lastErr;
+  let lastErr, feedback = "";
   for (let attempt = 1; attempt <= MAX_SECTION_ATTEMPTS; attempt++) {
     try {
-      const prompt = buildSectionPrompt(cfg, section, isFirstSection);
+      const prompt = buildSectionPrompt(cfg, section, isFirstSection, feedback);
       const raw = await aiStrategy(env, prompt, "Generate this section now, following every rule exactly. Return only the JSON object.", MAX_TOKENS_PER_SECTION, SECTION_TIMEOUT_MS);
       const parsed = stripEmDashes(extractJSON(raw));
       if (cfg.examStyle === "wassce") repairExamSection(section, parsed);                    // renumber, strip option letters, balance markup
@@ -421,9 +424,19 @@ async function generateSection(env, cfg, section, isFirstSection, aiStrategy) {
         const wErr = checkExamSection(section, questions, { objectiveOnly: cfg.examStyle === "bece" });
         if (wErr) throw new Error(wErr);
       }
+      // FIGURE CONTRACT: a question must never point at a figure that does not exist. Until the last attempt the section is
+      // sent back with the exact question numbers; on the last attempt it is accepted and the browser draws what is missing
+      // (see partFigures.js), so a teacher who has already paid never loses a paper over a picture.
+      if (cfg.allowDiagrams !== false && attempt < MAX_SECTION_ATTEMPTS) {
+        const gaps = findFigureGaps(questions, { objective: section.type === "objective" });
+        if (gaps.length) throw new Error(`Question${gaps.length > 1 ? "s" : ""} ${gaps.map(g => g.number).join(", ")} refer${gaps.length > 1 ? "" : "s"} to a figure ("the diagram below", "Figure 1", ...) but no [FIGURE: ...] line is written for ${gaps.length > 1 ? "them" : "it"}. Add a complete [FIGURE: ...] line to ${gaps.length > 1 ? "each" : "it"}, or rewrite the question so it needs no figure.`);
+      }
       return parsed;
     } catch (e) {
       lastErr = e;
+      // Tell the model what was WRONG with its answer, never what went wrong on our side (provider outages, timeouts, config).
+      feedback = e instanceof SyntaxError ? "Your reply was not valid JSON. Return ONLY the JSON object, with every string properly quoted."
+        : /^(Section |Questions? \d)/.test(String(e?.message)) ? e.message : "";
       console.error(`[generate-exam] section ${section.id} attempt ${attempt}/${MAX_SECTION_ATTEMPTS} failed:`, e.message);
       if (attempt < MAX_SECTION_ATTEMPTS) continue;
     }
@@ -477,35 +490,84 @@ async function handleSuggestTopics(body, env) {
  * The browser re-checks the SVG against its own allowlist before it is ever shown or printed,
  * so nothing returned here is trusted; this only does cheap shape checks.
  */
-const FIGURE_SYSTEM_PROMPT = `You draw ONE simple black-and-white line diagram for a school exam paper in Ghana, as a single SVG. You output ONLY a JSON object {"svg": "<svg ...>...</svg>"} and nothing else.
+const FIGURE_ROUTER_PROMPT = (list) => `You decide how to draw ONE figure for a school exam paper in Ghana. Reply with ONLY a JSON object.
+- If one of the TEMPLATES below can draw this figure, reply {"template": "<id>", "params": {...}} with that template's params shaped exactly like its example. Templates are always accurate and professional, so use one whenever it fits.
+- If none fits, reply {"template": null}.
+Rules: every name, number, unit and label comes from the description and the question. Mark each part the pupils must identify with a single capital letter and NEVER write its name. The figure must agree with the correct answer without printing it. Never print a value that the pupils are asked to find.
+TEMPLATES
+${list}`;
+
+/** Freehand fallback: only used when no template fits. The result is linted and sent back to be fixed before anyone sees it. */
+const FIGURE_SYSTEM_PROMPT = `You draw ONE black-and-white line diagram for a school exam paper in Ghana, as a single SVG, in the style of a printed BECE or WASSCE paper. You output ONLY a JSON object {"svg": "<svg ...>...</svg>"} and nothing else.
 SVG rules (anything else is rejected):
 - Start with <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 260' ...> and end with </svg>. Use SINGLE quotes for every attribute value.
-- Allowed tags only: svg, g, line, rect, circle, ellipse, polyline, polygon, path, text, tspan. No style, class, script, image, use, foreignObject, filter, gradient, link or comment.
-- Allowed attributes only: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, d, points, fill, stroke, stroke-width, stroke-dasharray, stroke-linecap, stroke-linejoin, transform, font-family, font-size, font-weight, font-style, text-anchor, dominant-baseline, viewBox, width, height.
-- Black line art on a white page: stroke='#111', stroke-width between 1.5 and 2.5, fill='none' or fill='#fff'. No colour, no shading. Text uses font-family='Times New Roman, serif' and font-size between 13 and 16.
-- Keep the whole SVG under 6000 characters, drawn large and centred inside the viewBox with a margin of at least 12.
-Exam rules:
-- Draw exactly what the description says and keep it simple, clear and correctly proportioned, like a diagram in a BECE paper.
-- Mark every part the pupils are expected to identify with a single CAPITAL LETTER (A, B, C, ...) joined to the part by a thin leader line. NEVER write the name of a part that a pupil is meant to identify. If the description already names letters, use those letters.
-- Plain captions that give information (units, axis names, given values, a scale) are allowed.`;
+- Allowed tags: svg, g, defs, marker, line, rect, circle, ellipse, polyline, polygon, path, text, tspan. Nothing else (no style, class, script, image, use, foreignObject, filter, gradient, link or comment).
+- Allowed attributes: x, y, x1, y1, x2, y2, cx, cy, r, rx, ry, d, points, fill, stroke, stroke-width, stroke-dasharray, stroke-linecap, stroke-linejoin, transform, font-family, font-size, font-weight, font-style, text-anchor, dominant-baseline, viewBox, width, height, id, marker-end, marker-start, markerWidth, markerHeight, refX, refY, orient.
+- Arrowheads: define ONE marker in <defs> and use it, e.g. <defs><marker id='a' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto'><path d='M0,0 L10,5 L0,10 z' fill='#111'/></marker></defs> then <line ... marker-end='url(#a)'/>.
+- Black line art on white: stroke='#111', stroke-width 1.5 to 2.5, fill='none', '#fff' or a light grey ('#ddd') for liquids and solids. No colour.
+- Text: font-family='Arial, sans-serif', font-size 13 to 15, fill='#111'.
+Drawing quality (this is what is checked):
+- Draw the real objects with correct proportions (a flask looks like a flask, a beaker like a beaker), large and centred, with a margin of at least 12 on every side. Nothing may leave the viewBox.
+- Place labels in clear space beside the drawing, never on top of a line or on top of each other, at least 18 apart. Join each label to its part with a thin straight leader line (stroke-width 1) that ends ON the part.
+- Mark every part the pupils must identify with a single CAPITAL LETTER (A, B, C, ...). NEVER write the name of a part that a pupil is meant to identify. If the description already gives letters, use exactly those letters, once each.
+- Plain captions that give information (units, axis names, given values, a scale) are allowed. Keep the whole SVG under 6000 characters.`;
+
+const FIGURE_BUDGET_MS = 100000;
 
 async function handleDrawFigure(body, env) {
   const clean = (v, n) => String(v ?? "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
   const description = clean(body.description, 500);
   if (description.length < 4) return jsonResp({ error: "Describe the figure first." }, 400);
-  const screen = screenExamInput({ schoolName: "", pastedSyllabus: description, topics: [] });
+  const context = clean(body.context, 1400);
+  const screen = screenExamInput({ schoolName: "", pastedSyllabus: `${description} ${context}`, topics: [] });
   if (!screen.ok) return jsonResp({ error: screen.error }, 400);
-  const subject = clean(body.subject, 60), className = clean(body.className, 30);
-  const prompt = `Subject: ${subject || "(not specified)"}${className ? `, ${className}` : ""}\nFigure to draw: ${description}`;
-  try {
-    const raw = await callAI(env, FIGURE_SYSTEM_PROMPT, prompt, 6000, 40000);
-    const svg = String(extractJSON(raw)?.svg || "").trim();
-    if (!/^<svg[\s>]/i.test(svg) || !/<\/svg>$/i.test(svg) || svg.length > 20000) throw new Error("not a usable svg");
-    return jsonResp({ svg });
-  } catch (e) {
-    console.error("[generate-exam] draw-figure failed:", e?.message);
-    return jsonResp({ error: "Couldn't draw this figure. You can try again or add your own picture." }, 502);
+  // A map or a photograph drawn by a model is worse than an honest empty box: say so and let the teacher add the real picture.
+  if (NEEDS_REAL_PICTURE.test(`${description} ${context.slice(0, 300)}`)) {
+    return jsonResp({ error: "Maps and photographs can't be drawn accurately by AI. Add your own picture for this figure.", reason: "needs_picture" }, 422);
   }
+  const subject = clean(body.subject, 60), className = clean(body.className, 30);
+  const brief = `Subject: ${subject || "(not specified)"}${className ? `, ${className}` : ""}\nFigure to draw: ${description}${context ? `\n${context}` : ""}`;
+  const t0 = Date.now(), left = () => FIGURE_BUDGET_MS - (Date.now() - t0);
+
+  // 1) A template draws it exactly, so it is always correct: the model only chooses the template and supplies numbers and labels.
+  const cands = candidateTemplates(`${description} ${context.slice(0, 400)}`);
+  let note = cands.length ? `\nTemplates that probably fit: ${cands.join(", ")}.` : "", pushedBack = false;
+  for (let i = 0; i < 3 && left() > 20000; i++) {
+    try {
+      const raw = await callAI(env, FIGURE_ROUTER_PROMPT(describeTemplatesForPrompt()), brief + note, 2000, 30000);
+      const j = extractJSON(raw);
+      if (!j || !j.template) {
+        // "none fits" for something that plainly has a template: push back once before settling for a freehand drawing
+        if (cands.length && !pushedBack) { pushedBack = true; note = `\nA template very probably fits this figure (${cands.join(", ")}). Use it unless the figure truly cannot be drawn with it.`; continue; }
+        break;
+      }
+      const r = renderDiagramTemplate(String(j.template), j.params);
+      if (r && isSafeGeneratedSVG(r.svg)) return jsonResp({ svg: r.svg, template: String(j.template), params: r.params, source: "template" });
+      note = `\n\nYour last reply could not be drawn: template "${String(j.template).slice(0, 30)}" rejected its params. Shape the params exactly like the example, or reply {"template": null}.`;
+    } catch (e) {
+      console.error("[generate-exam] draw-figure template step failed:", e?.message);
+      break;
+    }
+  }
+
+  // 2) No template fits: a freehand drawing, kept only if it passes the quality gate (cut-off or overlapping labels, missing letters...)
+  const labels = requiredLabels(description);
+  let best = null, feedback = "";
+  for (let i = 0; i < 2 && left() > 25000; i++) {
+    try {
+      const raw = await callAI(env, FIGURE_SYSTEM_PROMPT, brief + feedback, 6000, 45000);
+      const svg = String(extractJSON(raw)?.svg || "").trim();
+      const lint = lintFigureSVG(svg, { labels });
+      if (lint.ok) return jsonResp({ svg, source: "ai" });
+      if (isSafeGeneratedSVG(svg) && (!best || lint.problems.length < best.n)) best = { svg, n: lint.problems.length };
+      feedback = `\n\nYour last drawing was rejected for these faults. Redraw the whole figure and fix every one of them: ${lint.problems.join(" ")}`;
+    } catch (e) {
+      console.error("[generate-exam] draw-figure freehand step failed:", e?.message);
+    }
+  }
+  // Safe but not perfect: still better than an empty box, and flagged so the teacher is told to check it.
+  if (best) return jsonResp({ svg: best.svg, source: "ai", unverified: true });
+  return jsonResp({ error: "Couldn't draw this figure. You can try again or add your own picture." }, 502);
 }
 
 /**

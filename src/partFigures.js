@@ -15,6 +15,7 @@
  * No imports from examTemplate.js on purpose (it imports this file).
  */
 import { isSafeImageDataUrl } from "./imageUtils.js";
+import { findFigureGaps, impliedFigure } from "./figureContract.js";
 
 export const FIGURE_LINE = /^\s*\[FIGURE[^\]]*\]\s*$/i;
 
@@ -56,7 +57,11 @@ export const ownerDrawing = (o) => (o?.diagram?.svg && o.diagram.useDrawing !== 
  */
 export function extractFigureSlots(examData) {
   const out = [];
-  (examData?.sections || []).forEach((s, sIdx) => (s.questions || []).forEach((q, qIdx) => {
+  (examData?.sections || []).forEach((s, sIdx) => {
+    // Questions that point at a figure nobody wrote ("the diagram below ...") still get a slot, so the figure is drawn
+    // from the question itself instead of silently missing (see figureContract.js).
+    const gaps = new Set(findFigureGaps(s.questions || [], { objective: s.type === "objective" }).map(g => g.index));
+    (s.questions || []).forEach((q, qIdx) => {
     const parts = Array.isArray(q.parts) ? q.parts : [];
     let partSlots = 0;
     parts.forEach((p, pIdx) => {
@@ -80,8 +85,19 @@ export function extractFigureSlots(examData) {
         description: q.diagram?.description || (qLines.length ? figureInfo(qLines[0]).desc : ""),
         owner: q, question: q,
       });
+    } else if (!partSlots && gaps.has(qIdx)) {
+      const imp = impliedFigure(q);
+      out.push({
+        kind: "question", key: `${s.id}:${q.number}`, sIdx, qIdx,
+        label: `Q${q.number}`, sectionLabel: s.heading || s.label || "",
+        description: imp.description, implied: true,
+        owner: q, question: q,
+      });
     }
-  }));
+    });
+  });
+  // every slot also carries the whole question, so the drawing agrees with it (and with its answer key)
+  out.forEach(slot => { slot.context = impliedFigure(slot.question).context; });
   return out;
 }
 
@@ -122,6 +138,12 @@ export function setSlotDiagram(setExamData, slot, diagram) {
 }
 
 /** The diagram object stored for a figure the AI drew. */
-export function aiDiagram(description, svg) {
-  return { needed: true, description: description || "Figure", generatable: true, template: null, params: null, svg, useDrawing: true, source: "ai" };
+export function aiDiagram(description, svg, extra = {}) {
+  const fromTemplate = extra.source === "template" && extra.template;
+  return {
+    needed: true, description: description || "Figure", generatable: true,
+    template: fromTemplate ? extra.template : null, params: fromTemplate ? extra.params || null : null,
+    svg, useDrawing: true, source: fromTemplate ? "template" : "ai",
+    ...(extra.unverified ? { unverified: true } : {}),
+  };
 }

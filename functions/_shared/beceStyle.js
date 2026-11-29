@@ -33,6 +33,8 @@ const paper1 = (minutes = 45, count = 40, o = {}) => ({
 });
 
 /** Marking conventions printed at the top of a marking scheme (the real schemes open with a block like this). */
+import { figureRulesBlock } from "./figureContract.js";
+
 const NOTES_GENERIC = ["Accept any other correct answer or acceptable equivalent that is not listed.", "Award marks for correct points however they are worded; do not penalise spelling that does not change the meaning."];
 const NOTES_POINTS = ["Mere mention of a point = 1 mark.", "Meaningful statement of a point without explanation = 2 marks.", "Statement of a point with explanation and good examples or illustrations = full marks.", "Definition of a concept without explanation or examples = 2 marks."];
 const NOTES_MATH = ["M = method mark, A = accuracy mark, B = independent mark.", "Award an A mark only where the method mark it depends on has been earned.", "Accept any other correct method; a correct answer without the required working earns no marks."];
@@ -53,7 +55,7 @@ export const BECE_PROFILES = {
         sec({ id: "B", label: "Section B", heading: "SECTION B", rubric: "Answer three questions only from this section", questionCount: 4, marksPerQuestion: 20, answerAny: 3, numberFrom: 2,
           hint: "FOUR questions of 20 marks each (candidates answer any three). Each question has parts (a) to (d) whose marks sum to 20 (for example 7+4+6+3 or 6+3+5+6). Each part tests a DIFFERENT topic with short command-word items: 'State three...', 'Describe briefly...', 'Name two...', 'Explain briefly...', plus one short calculation per question where the syllabus allows. Marks are shown per part." }),
       ] },
-    paper1: paper1(45),
+    paper1: paper1(45, 40, { hint: "Short, clear stems. Exactly four options lettered A to D. Mix direct questions, 'except' questions and a few Roman-numeral statement questions (options such as 'I only', 'I and II only', 'II and III only', 'I, II and III'). Real BECE Integrated Science papers lean on pictures: build SIX to EIGHT of the questions on a figure, each with its own [FIGURE: ...] line (laboratory apparatus, a food chain or web, a circuit, a plant or animal cell, a measuring cylinder or thermometer reading, a wave, forces on an object, a graph, a simple machine). Spread the questions across the selected topics." }),
   },
   "Mathematics": {
     label: "Core Mathematics", verified: true, unverified: [],
@@ -302,14 +304,14 @@ export function beceStyleBlock(cfg, section) {
     return `${head}
 - Style: ${section.hint || "Follow the usual BECE style for this subject."}
 - Plain exam-hall English for JHS 3 pupils. Ghanaian names, places, GH¢ and local situations. No "all of the above" or "none of the above". Do not give away the answer through option length. The four options are plain text WITHOUT the letters A to D (the layout adds them). Roman-numeral questions put the statements I, II, III on separate lines inside the question text, and the four options then read exactly: "I only", "I and II only", "II and III only", "I, II and III".
-- Spread correct answers roughly evenly over A, B, C and D.`;
+- Spread correct answers roughly evenly over A, B, C and D.${figureRulesBlock(cfg, section)}`;
   }
   return `${head}
 - Style: ${section.hint || "Follow the usual BECE style for this subject."}
 ${marksShown}
 - Use real BECE command words and match the number of points asked to the marks: "State three ..." is 3 marks, "Name two ..." is 2 marks, "Describe briefly ..." is 2 to 3 marks, "Explain briefly ..." is 2 to 4 marks, "Suggest four ..." is 4 marks at 1 or 2 marks each.
 - Questions are set in Ghanaian situations (Mensah, Boadu, Adamu; GH¢; local towns, markets, schools and farms). Sub-parts use (i), (ii), (iii) and a part may sit on one line with its marks in the right margin.
-- Do not write "Paper", "Section" or "Answer ..." lines inside the question text: the layout prints those.${theme}`;
+- Do not write "Paper", "Section" or "Answer ..." lines inside the question text: the layout prints those.${theme}${figureRulesBlock(cfg, section)}`;
 }
 
 /** Marking-scheme rules in the real BECE format. Used in place of the generic rules when examStyle === "bece". */

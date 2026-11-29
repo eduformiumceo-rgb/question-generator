@@ -19,7 +19,7 @@ import { wassceStyleBlock, wassceSchemeBlock } from "./wassceStyle.js";
 import { mathRulesBlock } from "./mathPrompt.js";
 import { regenRulesBlock } from "./regenPrompt.js";
 
-export function buildSectionPrompt(cfg, section, isFirstSection) {
+export function buildSectionPrompt(cfg, section, isFirstSection, feedback = "") {
   const {
     schoolName = "", className = "", programme = "", subject = "", term = "",
     examType = "Class Test", durationMinutes = 60,
@@ -116,5 +116,5 @@ STRICT RULES
 8. Output nothing but the JSON object.
 9. Never use em dashes (the long dash character) anywhere in the paper. Use commas, full stops, colons or brackets instead.
 ${beceStyleBlock(cfg, section)}${wassceStyleBlock(cfg, section)}${mathRulesBlock(cfg)}${regenRulesBlock(cfg)}
-${markingRulesBlock}`;
+${markingRulesBlock}${feedback ? `\n\nYOUR PREVIOUS ANSWER WAS REJECTED. Fix exactly this and keep everything else the same: ${String(feedback).replace(/\s+/g, " ").slice(0, 600)}` : ""}`;
 }

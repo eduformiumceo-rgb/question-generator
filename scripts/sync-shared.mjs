@@ -5,7 +5,11 @@
 //   node scripts/sync-shared.mjs --check   exit 1 if any copy has drifted (runs automatically before every build)
 import fs from "fs";
 
-const SHARED = ["beceStyle.js", "wassceStyle.js", "freeTierLimits.js", "mathPrompt.js", "moderation.js", "regenPrompt.js"];
+const SHARED = [
+  "beceStyle.js", "wassceStyle.js", "freeTierLimits.js", "mathPrompt.js", "moderation.js", "regenPrompt.js",
+  // the figure engine: the server draws and checks figures with exactly the code the browser prints them with
+  "svgSafety.js", "figureContract.js", "diagramRegistry.js", "diagramTemplates.js", "diagramTemplatesGeometry.js", "diagramTemplatesMisc.js", "diagramTemplatesScience.js",
+];
 const root = new URL("../", import.meta.url);
 const at = (dir, f) => new URL(`${dir}/${f}`, root);
 const checkOnly = process.argv.includes("--check");

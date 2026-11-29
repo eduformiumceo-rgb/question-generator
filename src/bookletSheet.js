@@ -225,7 +225,6 @@ export function renderBookletHTML(h) {
   const innerPage = (p) => `<section class="page inner">
     <div class="ih">
       <span class="ih-l"><span class="ih-logo">${logoMarkup || ""}</span><span class="ih-name">${esc(name)}</span></span>
-      <span class="ih-c"><b>ANSWER BOOKLET</b></span>
       <span class="ih-p"><span class="pgno"><span>Page No.</span><i></i></span></span>
     </div>
     <div class="ih2"><span class="ih2-l">Question No.</span><span class="ih-r">Index No. <span class="ibs mini">${miniId}</span></span></div>

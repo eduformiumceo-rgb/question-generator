@@ -15,6 +15,7 @@
  * ─────────────────────────────────────────────────────────────────
  */
 import { splitMath, isValidLatex } from "./mathText.js";
+import { extractFigureSlots, slotState } from "./partFigures.js";
 
 const LETTERS = ["A", "B", "C", "D", "E", "F"];
 const norm = (s) => String(s ?? "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -166,6 +167,14 @@ export function auditExam(exam) {
   }
   const longCount = findings.filter(f => f.code === "longest-correct").length;
   if (keyed.length >= 8 && longCount / keyed.length >= 0.3) add("warn", "length-bias", {}, "Many correct options are the longest one. Pupils can pick the longest answer without knowing the topic.");
+
+  // Figures: a question must never point at a picture that is not in the paper (the print would show an empty box).
+  try {
+    extractFigureSlots({ sections }).forEach(slot => {
+      if (slotState(slot) !== "empty") return;
+      add("warn", "missing-figure", { section: sections[slot.sIdx]?.id, number: slot.question.number }, `${slot.label} refers to a figure that is not in the paper yet. Open Figures & diagrams to draw it or add a picture.`);
+    });
+  } catch { /* a malformed old save: the figure check is skipped, every other check still runs */ }
 
   const errors = findings.filter(f => f.level === "error").length;
   const warnings = findings.filter(f => f.level === "warn").length;

@@ -26,6 +26,7 @@
  */
 
 import { minutesLabel } from "./beceStyle.js";
+import { figureRulesBlock } from "./figureContract.js";
 
 const OBJ_ID = "OBJ";
 
@@ -78,7 +79,7 @@ const booklet2 = (structureLine, extra = []) => [
 const CALC = "The use of non-programmable, silent and cordless calculator is allowed.";
 const CREDIT = "Credit will be given for clarity of expression and orderly presentation of material.";
 
-const SCI_P1_HINT = "Short, clear stems. Exactly four options lettered A to D. Mix recall, 'which of the following is NOT ...' (write the word as **not**), application and short calculation questions, and a few Roman-numeral questions. Write chemical formulae and units with proper subscripts and superscripts (H₂O, CO₂, cm³, m s⁻²). Include two or three small groups of questions that share one diagram or table ('The diagram below ... Use it to answer questions 9 and 10.'); put the diagram as a [FIGURE: ...] line or the table in pipe form inside the first question of the group. Spread the questions across the selected topics.";
+const SCI_P1_HINT = "Short, clear stems. Exactly four options lettered A to D. Mix recall, 'which of the following is NOT ...' (write the word as **not**), application and short calculation questions, and a few Roman-numeral questions. Write chemical formulae and units with proper subscripts and superscripts (H₂O, CO₂, cm³, m s⁻²). Include FOUR to SIX questions built on figures (single questions or small groups that share one figure: 'The diagram below ... Use it to answer questions 9 and 10.'): apparatus, a graph, a circuit, a cell or organ, a food web, a wave or ray diagram. Put each figure as a [FIGURE: ...] line in the first question of its group (a table goes in pipe form instead). Spread the questions across the selected topics.";
 
 export const WASSCE_PROFILES = {
   "Biology": {
@@ -663,14 +664,14 @@ export function wassceStyleBlock(cfg, section) {
 - Style: ${section.hint || "Follow the usual WASSCE style for this subject."}
 - Senior High School level for candidates in Ghana. Ghanaian names, places, GH¢ and local situations where natural. No "all of the above" or "none of the above". Do not give away the answer through option length. The four options are plain text WITHOUT the letters A to D (the layout adds them). Roman-numeral questions put the statements I, II, III on separate lines inside the question text, and the four options then read exactly: "I only", "I and II only", "II and III only", "I, II and III".
 - A group of questions that share a stimulus (a table, a diagram, a passage) puts the stimulus in the FIRST question of the group, ending "Use it to answer questions N and M."; later questions of the group carry only their own stem.
-- Spread correct answers roughly evenly over A, B, C and D.${markup}`;
+- Spread correct answers roughly evenly over A, B, C and D.${markup}${figureRulesBlock(cfg, section)}`;
   }
   return `${head}
 - Style: ${section.hint || "Follow the usual WASSCE style for this subject."}
 ${marksShown}
 - Use real WASSCE command words and match the points asked to the marks: "State **three** ..." is 3 marks, "Name **two** ..." is 2 marks, "Define ..." is 2 marks, "Explain briefly ..." is 2 to 4 marks, "Distinguish between ..." is 2 marks, "Discuss **five** ..." is 15 to 20 marks at about 3 to 4 marks a point, "Calculate ..." carries marks for method and answer.
 - Sub-parts use (i), (ii), (iii). Give the data a candidate needs (constants, atomic masses in square brackets) inside the question.
-- Do not write "Paper", "Section" or "Answer ..." lines inside the question text: the layout prints those.${markup}`;
+- Do not write "Paper", "Section" or "Answer ..." lines inside the question text: the layout prints those.${markup}${figureRulesBlock(cfg, section)}`;
 }
 
 /** Marking-scheme rules in the WASSCE format (same row format as the BECE scheme, WASSCE wording). */

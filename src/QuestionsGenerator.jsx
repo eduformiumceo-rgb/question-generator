@@ -23,8 +23,8 @@ import { TAB_HASH, TAB_TITLE, viewFromHash, RESPONSIVE_CSS } from "./generatorTa
 import FigurePanel from "./components/FigurePanel.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { diagramDrawing } from "./examFigures.js";
-import { ownerDrawing, ownerImageOk, setSlotDiagram, aiDiagram } from "./partFigures.js";
-import { autoDrawFigures, requestFigureSVG } from "./aiFigures.js";
+import { ownerDrawing, ownerImageOk, setSlotDiagram } from "./partFigures.js";
+import { autoDrawFigures, requestFigure, diagramFromReply } from "./aiFigures.js";
 import { isSHSClass, termOptionsFor, mapTermForLevel, examTypesFor, mapExamTypeForLevel } from "./shsCourses.js";
 import { currentAcademicYear, cleanAcademicYear } from "./shsLevel.js";
 import { renderExamHTML, validateExamData, createExamVariant, schoolCrestSVG, isSafeGeneratedSVG, OPTIONS_LAYOUTS, ID_MODES, PAPER_PRESETS, clampIdDigits, DEFAULT_NOTICE } from "./examTemplate.js";
@@ -667,10 +667,20 @@ function QuestionsGeneratorInner() {
   const redrawFigure = useCallback(async (slot) => {
     markFigure(slot.key, "drawing");
     try {
-      const svg = await requestFigureSVG({ api: EXAM_API, token: getToken ? getToken() : null, description: slot.description, subject, className });
-      setSlotDiagram(setExamData, slot, aiDiagram(slot.description, svg));
+      const r = await requestFigure({ api: EXAM_API, token: getToken ? getToken() : null, description: slot.description, context: slot.context, subject, className });
+      setSlotDiagram(setExamData, slot, diagramFromReply(slot.description, r));
       markFigure(slot.key, "done");
-    } catch { markFigure(slot.key, "failed"); }
+    } catch (e) { markFigure(slot.key, e?.reason === "needs_picture" ? "needs_picture" : "failed"); }
+  }, [markFigure, subject, className]);
+
+  /** "Draw missing figures": every figure still empty, one after another (the same engine as right after generation). */
+  const redrawMissingFigures = useCallback(async () => {
+    const ctrl = new AbortController();
+    figAbortRef.current = ctrl;
+    setFiguresPending(true);
+    try {
+      await autoDrawFigures({ examData: examDataRef.current, setExamData, api: EXAM_API, token: getToken ? getToken() : null, subject, className, onSlot: markFigure, signal: ctrl.signal });
+    } finally { if (figAbortRef.current === ctrl) { figAbortRef.current = null; setFiguresPending(false); } }
   }, [markFigure, subject, className]);
 
   /** Draws every empty figure of a freshly generated paper, then saves the drawings with the paper in My Assessments. */
@@ -1594,7 +1604,7 @@ function QuestionsGeneratorInner() {
           <FigurePanel
             examData={examData}
             setExamData={setExamData}
-            draw={{ state: figDrawState, redraw: redrawFigure }}
+            draw={{ state: figDrawState, redraw: redrawFigure, redrawMissing: redrawMissingFigures }}
             S={S} F={F}
           />
         </section>

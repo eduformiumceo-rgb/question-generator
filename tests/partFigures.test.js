@@ -111,7 +111,7 @@ describe("AI drawing (client)", () => {
     vi.stubGlobal("fetch", okFetch("<svg><script>1</script></svg>"));
     await expect(requestFigureSVG({ api: "/x", description: "d" })).rejects.toThrow(/wasn't usable/);
   });
-  it("draws every empty figure once, reports failures and leaves a failed one empty", async () => {
+  it("draws every empty figure, retries a failed one once, reports it and leaves it empty", async () => {
     let ex = bece();
     const set = (fn) => { ex = typeof fn === "function" ? fn(ex) : fn; };
     let n = 0;
@@ -125,7 +125,9 @@ describe("AI drawing (client)", () => {
     const a = slots.find(s => s.label === "Q1(a)"), b = slots.find(s => s.label === "Q1(b)");
     expect(slotState(a)).toBe("drawn"); expect(slotState(b)).toBe("empty");
     expect(seen[b.key]).toBe("failed"); expect(drawn).toBeGreaterThan(0);
-    expect(n).toBe(slots.length);
+    const failing = slots.filter(s => /food chain/.test(s.description)).length;
+    expect(failing).toBeGreaterThan(0);
+    expect(n).toBe(slots.length + failing);   // each failing figure is asked for twice before it is given up on
   });
 });
 

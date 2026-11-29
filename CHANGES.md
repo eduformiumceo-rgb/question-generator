@@ -1,3 +1,17 @@
+# Figure engine: every figure a question points at is now drawn
+
+**Why:** BECE / WASSCE science questions say "the diagram below ..." but often printed with no picture. Causes: BECE Paper 1 had no figure rule at all; a figure was only drawn if the model wrote a `[FIGURE]` line (nothing noticed a missing one); `[FIGURE]` lines bypassed the exact template engine and went to one unchecked freehand AI drawing; the freehand prompt forbade arrowheads; only 12 mostly-maths templates existed; a silent 12-figure cap.
+
+**What changed**
+- `figureContract.js` (new, shared): detects questions that refer to a figure that is not there; the prompt rule `figureRulesBlock` is now in every BECE/WASSCE prompt; BECE Science Paper 1 asks for 6-8 figure questions, WASSCE science P1 for 4-6.
+- Server: a section with missing figures is retried with the exact question numbers (last attempt accepted, browser fills the gap). Retries now tell the model what was wrong.
+- `draw-figure` is a figure engine: exact template first (model only picks template + values), else freehand that must pass `lintFigureSVG` (overlapping or cut-off labels, missing letters, off-page shapes) and is sent back with its faults; still imperfect => flagged "please check". Maps/photographs are refused honestly (`needs_picture`).
+- 8 new code-drawn science templates: `xy_graph`, `wave`, `food_web`, `scale_reading`, `forces`, `apparatus` (filtration, distillation, gas collection, evaporation), `cell` (plant/animal), `lens`.
+- Client: implied slots for figures nobody wrote, retry once, cap 12 -> 40, "Draw the N missing figures" button, audit warning `missing-figure`, template drawings stay editable in the builder.
+- `svgSafety.js` holds the SVG allowlist (re-exported from examTemplate.js). `sync-shared.mjs` now also mirrors the figure engine to `functions/_shared/`.
+- Hardening pass: distillation and evaporation redrawn with exact geometry; new `scale_reading` kind `meter` (ammeter/voltmeter dial) and forces on a slope (`incline`, `normal`, `up-slope`, `down-slope`); scale numbers auto-thinned so they cannot collide; quality gate now also checks absolute path data and ignores transformed groups; router is nudged by `candidateTemplates()` and pushed back once if it says "no template" for a figure that has one; 150+ extra tests (junk input on every template, panel states, print and Word output).
+- UI: removed "ANSWER BOOKLET" from inner booklet page headers; Figures panel row wraps on phones (chip no longer hidden by the button).
+
 # Round 2: hardening and maintainability
 
 **Real bug found by the new tests**
