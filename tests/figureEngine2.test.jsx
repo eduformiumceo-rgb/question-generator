@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
-import { renderDiagramTemplate, DIAGRAM_TEMPLATES, candidateTemplates } from "../src/diagramRegistry.js";
+import { renderDiagramTemplate, DIAGRAM_TEMPLATES, candidateTemplates, describeTemplatesForPrompt as describeTemplatesForPromptText } from "../src/diagramRegistry.js";
 import { lintFigureSVG, isSafeGeneratedSVG } from "../src/svgSafety.js";
 import { extractFigureSlots, slotState, setSlotDiagram } from "../src/partFigures.js";
 import { diagramFromReply } from "../src/aiFigures.js";
@@ -43,7 +43,7 @@ describe("hostile and junk input never breaks a template", () => {
   const junk = [null, undefined, 0, "", "x", [], {}, [1, 2, 3], { kind: {} }, { points: "a,b\nc,d" }, { labels: "A" }, { labels: { funnel: { a: 1 } } },
     { edges: { a: 1 } }, { forces: "up,R" }, { forces: [null, 1, "up"] }, { cycles: "many", points: [null, {}] }, { min: "a", max: -5, step: -1, value: NaN },
     { objectDistance: "far", focalLength: [] }, { kind: "__proto__", labels: { __proto__: "x", constructor: "y" } }, { incline: 9e9, forces: [{ dir: "up" }] }];
-  const science = ["xy_graph", "wave", "food_web", "scale_reading", "forces", "apparatus", "cell", "lens"];
+  const science = ["xy_graph", "wave", "food_web", "scale_reading", "forces", "apparatus", "cell", "lens", "heart"];
   it.each(science)("%s: any input gives either nothing or a safe drawing with no NaN", (id) => {
     junk.forEach(p => {
       let r;
@@ -55,7 +55,7 @@ describe("hostile and junk input never breaks a template", () => {
     expect(draw(id, DIAGRAM_TEMPLATES.find(t => t.id === id).example)).not.toBeNull();
   });
   it("the freehand gate accepts every template drawing (so it never rejects good work)", () => {
-    DIAGRAM_TEMPLATES.filter(t => ["apparatus", "cell", "forces", "wave", "food_web", "lens", "scale_reading", "xy_graph"].includes(t.id)).forEach(t => {
+    DIAGRAM_TEMPLATES.filter(t => ["apparatus", "cell", "forces", "wave", "food_web", "lens", "scale_reading", "xy_graph", "heart"].includes(t.id)).forEach(t => {
       const bad = lintFigureSVG(draw(t.id, t.example).svg).problems.filter(p => !/overlap/.test(p));
       expect(bad, t.id).toEqual([]);
     });
@@ -75,6 +75,7 @@ describe("candidate templates (what the router is nudged towards)", () => {
     ["a transverse wave with wavelength and amplitude", "wave"],
     ["apparatus for filtration of sand and water", "apparatus"],
     ["a plant cell showing the nucleus and vacuole", "cell"],
+    ["a labelled diagram of the human heart with the left ventricle labelled", "heart"],
     ["a ray diagram for a convex lens", "lens"],
     ["a block on an inclined plane with friction", "forces"],
   ])("%s -> %s", (text, id) => expect(candidateTemplates(text)).toContain(id));
@@ -137,7 +138,7 @@ describe("Figures panel", () => {
     const { unmount } = render(<Panel data={exam({ ...base, source: "template" })} draw={{ state: {} }} />);
     open(); expect(screen.getByText("Exact drawing")).toBeTruthy(); unmount();
     const u2 = render(<Panel data={exam({ ...base, source: "ai" })} draw={{ state: {} }} />);
-    open(); expect(screen.getByText("Drawn by AI")).toBeTruthy(); u2.unmount();
+    open(); expect(screen.getByText(/Drawn by AI: please check/)).toBeTruthy(); u2.unmount();   // a freehand shape cannot be verified, so it is never shown as finished
     render(<Panel data={exam({ ...base, source: "ai", unverified: true })} draw={{ state: {} }} />);
     open();
     expect(screen.getByText(/please check/i)).toBeTruthy();
@@ -218,5 +219,127 @@ describe("BECE Paper 1 (objective) figure lines in print", () => {
   it("Word still builds for an undrawn objective figure line", async () => {
     const blob = await generateExamDocx(paper1("[FIGURE: a food chain]\nWhich is the primary consumer?"), { subject: "Science", className: "JHS 3", examType: "Mock Exam", svgPngs: {} }, "paper");
     expect(blob.size).toBeGreaterThan(2000);
+  });
+});
+
+/* ── a figure that cannot be drawn must be visible on the printed page, not silently absent ── */
+import { markFigureMissing } from "../src/partFigures.js";
+import { auditExam } from "../src/paperAudit.js";
+describe("undrawable figure (a map)", () => {
+  it("the paper prints a visible [ DIAGRAM ] box, the panel still counts it as missing, and a later drawing replaces it", () => {
+    let ex = { title: "x", sections: [{ id: "OBJ", type: "objective", questions: [{ number: 1, text: "A map of Ghana is shown below. Which zone is the Savannah?", options: ["N", "M", "S", "C"], correctOption: "A", marks: 1 }] }] };
+    const set = (fn) => { ex = typeof fn === "function" ? fn(ex) : fn; };
+    const slot = extractFigureSlots(ex)[0];
+    markFigureMissing(set, slot);
+    const html = renderExamHTML(ex, { subject: "Geography", className: "JHS 3", examType: "Mock Exam" }, "paper");
+    expect(html).toContain("picture to be added");
+    expect(html).toContain('<div class="diagram-placeholder">[ DIAGRAM: A map of Ghana is shown below: picture to be added ]</div>');
+    const again = extractFigureSlots(ex)[0];
+    expect(again.implied).toBeFalsy();
+    expect(slotState(again)).toBe("empty");
+    expect(auditExam(ex).findings.some(f => f.code === "missing-figure")).toBe(true);
+    const r = draw("food_web", { edges: ["A > B"] });
+    setSlotDiagram(set, again, diagramFromReply("x", { svg: r.svg, source: "template", template: "food_web", params: r.params }));
+    expect(slotState(extractFigureSlots(ex)[0])).toBe("drawn");
+  });
+  it("a figure that already has a drawing is never wiped (explicit slots are left alone)", () => {
+    let ex = { title: "x", sections: [{ id: "OBJ", questions: [{ number: 1, text: "[FIGURE: a cell]\nName A.", marks: 1 }] }] };
+    markFigureMissing((fn) => { ex = typeof fn === "function" ? fn(ex) : fn; }, extractFigureSlots(ex)[0]);
+    expect(ex.sections[0].questions[0].diagram).toBeUndefined();
+  });
+});
+
+/* ── Word: a question's own [FIGURE] line is a drawing brief, never paper text ── */
+import { execSync } from "child_process";
+import { mkdtempSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const docxXml = async (ex, svgPngs = {}, mode = "paper") => {
+  const blob = await generateExamDocx(ex, { subject: "Science", className: "JHS 3", examType: "Mock Exam", svgPngs }, mode);
+  const f = join(mkdtempSync(join(tmpdir(), "figdocx-")), "x.docx");
+  writeFileSync(f, Buffer.from(await blob.arrayBuffer()));
+  return execSync(`unzip -p "${f}" word/document.xml`).toString();
+};
+const plain = (xml) => xml.replace(/<\/w:p>/g, "\n").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
+const docxText = async (ex, svgPngs) => plain(await docxXml(ex, svgPngs));
+describe("Word export of objective figure questions", () => {
+  const paper1 = (text) => {
+    const profile = getBeceProfile("Science"), secs = beceSections(profile);
+    const sections = secs.filter(s => s.type === "objective").map(s => ({ id: s.id, label: s.label, type: s.type, questions: [{ number: 1, text, marks: 1, options: ["grass", "rabbit", "fox", "none"], correctOption: "B" }] }));
+    return decorateBeceExam({ title: "x", sections, answerKey: [] }, secs, profile, "Mock Exam");
+  };
+  const drawn = (ex) => {
+    const slot = extractFigureSlots(ex)[0], r = draw("food_web", { edges: ["Grass > Rabbit > Fox"] });
+    setSlotDiagram((fn) => { ex = typeof fn === "function" ? fn(ex) : fn; }, slot, diagramFromReply(slot.description, { svg: r.svg, source: "template", template: "food_web", params: r.params }));
+    return { ex, key: `${ex.sections[0].id}:1` };
+  };
+  it("REGRESSION: with the figure drawn, the brief is NOT printed (it would leak labels), the picture is embedded, the question text stays", async () => {
+    const { ex, key } = drawn(paper1("[FIGURE: filtration set-up with funnel A, filter paper B]\nWhich method is shown?"));
+    const xml = await docxXml(ex, { [key]: PNG });
+    expect(xml).toContain("<w:drawing");
+    const t = plain(xml);
+    expect(t).not.toContain("[FIGURE"); expect(t).not.toContain("filter paper B"); expect(t).not.toContain("[ DIAGRAM");
+    expect(t).toContain("Which method is shown?");
+  });
+  it("an undrawn figure shows ONE labelled box, never the raw [FIGURE ...] line", async () => {
+    const t = await docxText(paper1("[FIGURE: a food chain]\nWhich is the primary consumer?"));
+    expect(t).toContain("[ DIAGRAM: a food chain ]");
+    expect(t).not.toContain("[FIGURE");
+    expect(t.split("[ DIAGRAM").length - 1).toBe(1);
+  });
+  it("a figure that was only referred to gets its box once marked missing", async () => {
+    let ex = paper1("A map of Ghana is shown below. Which zone is the Savannah?");
+    markFigureMissing((fn) => { ex = typeof fn === "function" ? fn(ex) : fn; }, extractFigureSlots(ex)[0]);
+    expect(await docxText(ex)).toContain("picture to be added");
+  });
+  it("structured parts: a drawn part figure replaces its line (unchanged behaviour)", async () => {
+    const part = { label: "a", text: "[FIGURE 1(a): a plant cell]\nName part A.", marks: 4, diagram: { needed: true, generatable: true, svg: "<svg xmlns='http://www.w3.org/2000/svg'/>", useDrawing: true } };
+    const ex = { title: "x", sections: [{ id: "S", label: "Section A", type: "structured", questions: [{ number: 1, text: "Study the figure.", marks: 4, parts: [part] }] }] };
+    const t = await docxText(ex, { "S:1:a": PNG });
+    expect(t).not.toContain("[FIGURE");
+    expect(t).toContain("Name part A.");
+  });
+});
+
+
+describe("exam-integrity details found by reviewing real papers", () => {
+  it("LENS: setup mode draws the object, lens and focal points but NOT the image or the rays (a question that asks for the image must not print it)", () => {
+    const svg = draw("lens", { kind: "convex", objectDistance: 30, focalLength: 10, show: "setup", objectDistanceLabel: "30 cm" }).svg;
+    expect(texts(svg)).toEqual(expect.arrayContaining(["O", "F", "2F", "30 cm"]));
+    expect(texts(svg)).not.toContain("I");
+    expect(svg).not.toContain("stroke-dasharray");
+    expect(texts(draw("lens", { kind: "convex", objectDistance: 30, focalLength: 10 }).svg)).toContain("I");   // full stays the default (worked example)
+    expect(describeTemplatesForPromptText()).toMatch(/USE "setup" whenever the question asks the pupil to find/);
+  });
+  it("GRAPH: a point label is never struck through by the line (it sits on the side with free space)", () => {
+    const r = draw("xy_graph", { xLabel: "t", yLabel: "T", points: [[0, 20], [3, 60], [6, 100], [12, 100], [15, 140]], marks: [{ x: 6, y: 100, label: "P" }, { x: 12, y: 100, label: "Q" }] });
+    const at = (l) => { const m = new RegExp(`<text x="([\\d.]+)" y="([\\d.]+)"[^>]*>${l}</text>`).exec(r.svg); return [Number(m[1]), Number(m[2])]; };
+    const pts = [...r.svg.matchAll(/<polyline points="([^"]+)"/g)].map(m => m[1].split(" ").map(p => p.split(",").map(Number)))[0];
+    const distToLine = ([px, py]) => Math.min(...pts.slice(1).map((b, i) => { const a = pts[i], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy)); }));
+    // the label's centre (text is 14px, anchored in the middle) stays clear of the line by more than half its height
+    expect(distToLine([at("P")[0], at("P")[1] - 5])).toBeGreaterThan(7);
+    expect(distToLine([at("Q")[0], at("Q")[1] - 5])).toBeGreaterThan(7);
+  });
+  it("AUDIT: a freehand AI sketch gets a 'please look at it' tip; an exact template drawing does not", () => {
+    const mk = (source) => ({ sections: [{ id: "OBJ", type: "objective", questions: [{ number: 1, text: "Study the figure.", options: ["a", "b", "c", "d"], correctOption: "A", marks: 1, diagram: { needed: true, generatable: true, svg: OKSVG, useDrawing: true, description: "x", source } }] }] });
+    expect(auditExam(mk("ai")).findings.some(f => f.code === "figure-ai-sketch")).toBe(true);
+    expect(auditExam(mk("template")).findings.some(f => f.code === "figure-ai-sketch")).toBe(false);
+  });
+});
+
+
+describe("heart template", () => {
+  it("labels only the parts asked for, letters every part when none are given, and ignores unknown parts", () => {
+    expect(texts(draw("heart", { labels: { left_ventricle: "B", aorta: "C", spleen: "Z" } }).svg).sort()).toEqual(["B", "C"]);
+    expect(texts(draw("heart", {}).svg).length).toBe(11);
+  });
+  it("never prints the name of a part the pupils must identify (labels are letters the model chose)", () => {
+    const t = texts(draw("heart", { labels: { right_atrium: "A", left_ventricle: "B" } }).svg).join(" ");
+    expect(t).not.toMatch(/atrium|ventricle|aorta/i);
+  });
+  it("every label lands inside the picture (no cut-off letters)", () => {
+    const svg = draw("heart", {}).svg;
+    expect(lintFigureSVG(svg).problems.filter(p => /outside|too few/.test(p))).toEqual([]);
   });
 });

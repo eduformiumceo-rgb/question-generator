@@ -13,7 +13,7 @@ export default function FoldCard({ title, summary, S, F, children, startOpen }) 
   const [open, setOpen] = useState(startOpen ?? !onPhone());
   return (
     <div style={S.card} className="qa-fold">
-      <h3 className="qa-fold-h" style={{ fontFamily: F }}>
+      <h2 className="qa-fold-h" style={{ fontFamily: F }}>
         <button type="button" className="qa-fold-head" aria-expanded={open} onClick={() => setOpen(o => !o)}>
           <span className="qa-fold-text">
             <span className="qa-fold-title">{title}</span>
@@ -21,7 +21,7 @@ export default function FoldCard({ title, summary, S, F, children, startOpen }) 
           </span>
           <span className={`qa-fold-chev${open ? " is-open" : ""}`} aria-hidden="true"><Icon name="chevron" size={18} /></span>
         </button>
-      </h3>
+      </h2>
       {open && <div className="qa-fold-body">{children}</div>}
     </div>
   );

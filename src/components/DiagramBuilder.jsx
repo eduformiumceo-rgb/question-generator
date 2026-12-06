@@ -56,7 +56,7 @@ export default function DiagramBuilder({ initial, onUse, onCancel, S, F }) {
       <label key={f.key} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, fontFamily: F, color: "var(--text)", marginBottom: 10 }}>
         <input type="checkbox" checked={!!v} onChange={e => set(f.key, e.target.checked)} /> {f.label}
       </label>);
-    else if (f.type === "select") control = <select style={inp} value={v ?? ""} onChange={e => set(f.key, e.target.value)}>{f.options.map(o => <option key={o} value={o}>{o || "None"}</option>)}</select>;
+    else if (f.type === "select") control = <select aria-label={f.label} style={inp} value={v ?? ""} onChange={e => set(f.key, e.target.value)}>{f.options.map(o => <option key={o} value={o}>{o || "None"}</option>)}</select>;
     else if (f.type === "regions") {
       const n = (params.setNames || []).filter(Boolean).length >= 3 ? 3 : 2;
       const keys = n === 3 ? ["A", "B", "C", "AB", "AC", "BC", "ABC", "outside"] : ["A", "B", "AB", "outside"];
@@ -85,7 +85,7 @@ export default function DiagramBuilder({ initial, onUse, onCancel, S, F }) {
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 12 }}>
         <div style={{ flex: 1, minWidth: 200 }}>
           <label style={lbl}>Diagram type</label>
-          <select style={inp} value={id} onChange={e => load(e.target.value, templateById(e.target.value).defaults)}>
+          <select aria-label="Diagram type" style={inp} value={id} onChange={e => load(e.target.value, templateById(e.target.value).defaults)}>
             {DIAGRAM_TEMPLATES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
           </select>
         </div>

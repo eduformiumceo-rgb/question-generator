@@ -10,9 +10,9 @@
  * keeps its placeholder, the panel says why, and the teacher can retry or add a picture.
  */
 import { isSafeGeneratedSVG } from "./examTemplate.js";
-import { extractFigureSlots, slotState, setSlotDiagram, aiDiagram } from "./partFigures.js";
+import { extractFigureSlots, slotState, setSlotDiagram, aiDiagram, markFigureMissing } from "./partFigures.js";
 
-export const MAX_AUTO_FIGURES = 40;   // a whole WASSCE science paper fits; the cap only stops a runaway paper from firing hundreds of calls
+export const MAX_AUTO_FIGURES = 15;   // bounds the AI spend of one paper (each figure is 1 to 4 model calls); "Draw the missing figures" draws the next batch on request
 const CONCURRENCY = 4;
 
 /**
@@ -70,8 +70,8 @@ export async function autoDrawFigures({ examData, setExamData, api, token, subje
           onSlot(slot.key, "done");
         } catch (e) {
           if (e?.name === "AbortError") return;
-          if (e?.reason === "needs_picture") { onSlot(slot.key, "needs_picture"); done = true; }   // retrying cannot help
-          else if (attempt === 2) onSlot(slot.key, "failed");
+          if (e?.reason === "needs_picture") { markFigureMissing(setExamData, slot); onSlot(slot.key, "needs_picture"); done = true; }   // retrying cannot help
+          else if (attempt === 2) { markFigureMissing(setExamData, slot); onSlot(slot.key, "failed"); }
         }
       }
     }

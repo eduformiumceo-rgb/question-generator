@@ -56,6 +56,8 @@ import { callFreeAI } from "../_shared/freeGeneration.js";
 import { findFigureGaps, NEEDS_REAL_PICTURE } from "../_shared/figureContract.js";
 import { renderDiagramTemplate, describeTemplatesForPrompt, candidateTemplates } from "../_shared/diagramRegistry.js";
 import { lintFigureSVG, requiredLabels, isSafeGeneratedSVG } from "../_shared/svgSafety.js";
+import { withUsage, addUsage, logUsage } from "../_shared/usage.js";
+import { checkAndRepairObjective, buildSolverPrompt, parseSolverReply } from "../_shared/answerCheck.js";
 import { repairLatexJson } from "../_shared/mathJson.js";
 import { FREE_TIER_MAX_SECTIONS, FREE_TIER_MAX_TOTAL_QUESTIONS, FREE_TIER_ALLOWED_TYPES, FREE_TIER_DAILY_LIMIT } from "../_shared/freeTierLimits.js";
 
@@ -349,6 +351,7 @@ async function callGeminiOnce(url, env, systemPrompt, userPrompt, maxTokens, tim
   const raw = await res.text();
   let data = null;
   try { data = raw ? JSON.parse(raw) : null; } catch {}
+  addUsage(env, data);   // every reply counts, even a cut-off one: it was billed
   if (!res.ok) {
     const e = new Error(`AI provider HTTP ${res.status}: ${data?.error?.message || raw.slice(0, 300)}`);
     e.status = res.status;
@@ -389,6 +392,26 @@ function stripEmDashes(obj) {
   return JSON.parse(JSON.stringify(obj).split(" " + D + " ").join(", ").split(D).join("-"));
 }
 
+/** Runs the independent answer-key check for one objective section. Never throws into the caller's flow (it is caught there). */
+async function verifySectionKeys(env, cfg, section, questions) {
+  const clip = (t) => String(t ?? "").replace(/\s+/g, " ").slice(0, 160);
+  return checkAndRepairObjective({
+    questions,
+    solve: async (list) => {
+      const { system, user } = buildSolverPrompt(list);
+      return parseSolverReply(await callAI(env, system, user, 4000, 60000));
+    },
+    regenerate: async () => {
+      const r = await generateSection(env, {
+        ...cfg,
+        avoidQuestions: questions.map(q => clip(q.text)).slice(0, 30),
+        revisionNote: "Write one fresh, unambiguous question with exactly ONE clearly correct option and three plausible wrong ones.",
+      }, { ...section, questionCount: 1 }, false, callAI);
+      return r.section.questions[0];
+    },
+  });
+}
+
 /** Generates ONE section, retrying up to MAX_SECTION_ATTEMPTS on parse/shape failure. */
 async function generateSection(env, cfg, section, isFirstSection, aiStrategy) {
   const expectedSectionMarks = Number(section.questionCount) * Number(section.marksPerQuestion);
@@ -403,7 +426,13 @@ async function generateSection(env, cfg, section, isFirstSection, aiStrategy) {
       const questions = parsed.section?.questions;
       // The section's id is OURS to set, not the model's: the client matches finished sections to the requested structure by id,
       // and a missing or mistyped id would reject a paper the teacher has already been charged for.
-      if (parsed.section && typeof parsed.section === "object") parsed.section.id = section.id;
+      // The same goes for the section's type and label: the paper audit, the print layout and the answer key all branch on `type`, so a model
+      // that forgets to echo it must not turn a sound objective section into dozens of false "not an objective question" warnings.
+      if (parsed.section && typeof parsed.section === "object") {
+        parsed.section.id = section.id;
+        parsed.section.type = section.type;
+        if (!String(parsed.section.label || "").trim() && section.label) parsed.section.label = section.label;
+      }
       if (!parsed.section || !Array.isArray(questions) || questions.length !== Number(section.questionCount)) {
         throw new Error(`Section ${section.id} returned ${questions?.length ?? 0} question(s), expected ${section.questionCount}.`);
       }
@@ -515,6 +544,13 @@ Drawing quality (this is what is checked):
 const FIGURE_BUDGET_MS = 100000;
 
 async function handleDrawFigure(body, env) {
+  env = withUsage(env);
+  const res = await drawFigureInner(body, env);
+  logUsage("figure", env, { outcome: res.status === 200 ? "drawn" : "refused", status: res.status });
+  return res;
+}
+
+async function drawFigureInner(body, env) {
   const clean = (v, n) => String(v ?? "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
   const description = clean(body.description, 500);
   if (description.length < 4) return jsonResp({ error: "Describe the figure first." }, 400);
@@ -630,6 +666,7 @@ async function handleRegenerateQuestion(body, env, user) {
 }
 
 async function handleGenerateExamStreaming(body, env, user) {
+  env = withUsage(env);   // real token counts for this request (see _shared/usage.js)
   const { subject, className, sections, schoolName = "", pastedSyllabus = "", topics = [] } = body;
   const tier = body.tier === "free" ? "free" : "premium";
   // Free tier always generates Questions Only - see FREE_TIER_* constants' comment for why.
@@ -747,6 +784,7 @@ async function handleGenerateExamStreaming(body, env, user) {
     async start(controller) {
       const send = (obj) => controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
       const examData = { title: "", instructions: [], sections: [], answerKey: [] };
+      const answerCheck = { checked: 0, disagreed: 0, replaced: 0, disputed: 0 };
       try {
         for (let i = 0; i < sectionsToRun.length; i++) {
           if (clientGone) throw new Error("client disconnected"); // stop spending AI calls on a paper nobody is waiting for
@@ -762,6 +800,17 @@ async function handleGenerateExamStreaming(body, env, user) {
             clearInterval(ping);
           }
           if (isFirst) { examData.title = result.title || ""; examData.instructions = result.instructions || []; }
+          // Independent second opinion on the answer key (premium objective sections only; see _shared/answerCheck.js).
+          // It can never fail the paper: any problem there just means "unchecked".
+          if (tier !== "free" && section.type === "objective" && env.ANSWER_CHECK !== "off") {
+            const pingCheck = setInterval(() => { try { send({ type: "ping" }); } catch {} }, 8000);
+            try {
+              const chk = await verifySectionKeys(env, bodyWithTierDefaults, section, result.section.questions || []);
+              result.section.questions = chk.questions;
+              for (const k of ["checked", "disagreed", "replaced", "disputed"]) answerCheck[k] += chk[k];
+            } catch (e) { console.error("[generate-exam] answer check skipped:", e?.message); }
+            finally { clearInterval(pingCheck); }
+          }
           examData.sections.push(result.section);
           if (section.type === "objective") {
             (result.section.questions || []).forEach(q => {
@@ -781,13 +830,15 @@ async function handleGenerateExamStreaming(body, env, user) {
         const questionCount = examData.sections.reduce((sum, s) => sum + (s.questions || []).length, 0);
         await logExamGeneration(env, user.sub, { ...body, totalMarks, questionCount }, creditCost, tier);
 
-        send({ type: "done", examData, creditsRemaining: balanceAfterDeduction, includeMarkingScheme, tier, ...(skipIds.length ? { continued: true } : {}) });
+        send({ type: "done", examData, creditsRemaining: balanceAfterDeduction, includeMarkingScheme, tier, ...(answerCheck.checked ? { answerCheck } : {}), ...(skipIds.length ? { continued: true } : {}) });
         settled = true; // delivered: the credits are spent for good
+        logUsage("exam", env, { outcome: "delivered", tier, style: body.examStyle || "school", subject, sections: sectionsToRun.length, questions: questionCount, credits: creditCost, answerCheck });
       } catch (err) {
         let creditsRemaining = null;
         await refundOnce();
         if (tier !== "free" && creditCost > 0) { try { creditsRemaining = await getBalance(env, user.sub); } catch { /* the balance is a courtesy */ } }
         console.error("generate-exam (streaming) failed:", err?.stack || err?.message || err);
+        logUsage("exam", env, { outcome: "failed", tier, style: body.examStyle || "school", subject, sections: sectionsToRun.length });   // a failed run still cost money
         try {
           send({
             type: "error",

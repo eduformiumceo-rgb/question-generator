@@ -23,7 +23,7 @@ import { TAB_HASH, TAB_TITLE, viewFromHash, RESPONSIVE_CSS } from "./generatorTa
 import FigurePanel from "./components/FigurePanel.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { diagramDrawing } from "./examFigures.js";
-import { ownerDrawing, ownerImageOk, setSlotDiagram } from "./partFigures.js";
+import { ownerDrawing, ownerImageOk, setSlotDiagram, markFigureMissing } from "./partFigures.js";
 import { autoDrawFigures, requestFigure, diagramFromReply } from "./aiFigures.js";
 import { isSHSClass, termOptionsFor, mapTermForLevel, examTypesFor, mapExamTypeForLevel } from "./shsCourses.js";
 import { currentAcademicYear, cleanAcademicYear } from "./shsLevel.js";
@@ -670,7 +670,7 @@ function QuestionsGeneratorInner() {
       const r = await requestFigure({ api: EXAM_API, token: getToken ? getToken() : null, description: slot.description, context: slot.context, subject, className });
       setSlotDiagram(setExamData, slot, diagramFromReply(slot.description, r));
       markFigure(slot.key, "done");
-    } catch (e) { markFigure(slot.key, e?.reason === "needs_picture" ? "needs_picture" : "failed"); }
+    } catch (e) { markFigureMissing(setExamData, slot); markFigure(slot.key, e?.reason === "needs_picture" ? "needs_picture" : "failed"); }
   }, [markFigure, subject, className]);
 
   /** "Draw missing figures": every figure still empty, one after another (the same engine as right after generation). */
@@ -1134,10 +1134,10 @@ function QuestionsGeneratorInner() {
       onOpenSaved={() => goTab("saved")}
     />
     <TopNav tab={view} setTab={goTab} savedCount={savedCount} F={F} />
-    <div className={`qa-page${examData && view === "generate" ? " has-paper" : ""}`} style={{ paddingBottom: examData && view === "generate" ? 110 : 60, fontFamily: F }}>
+    <main className={`qa-page${examData && view === "generate" ? " has-paper" : ""}`} style={{ paddingBottom: examData && view === "generate" ? 110 : 60, fontFamily: F }}>
       {view === "generate" && (
         <>
-        <header className="qa-hero qa-rise">
+        <div className="qa-hero qa-rise">
           <div className="qa-hero-row">
             <div style={{ minWidth: 0 }}>
               <h1 style={{ fontFamily: F }}>Assessment Studio</h1>
@@ -1145,7 +1145,7 @@ function QuestionsGeneratorInner() {
             </div>
           </div>
           <WizardProgress hasClass={!!(className && subject)} hasTopics={selectedTopics.length > 0 || !!pastedSyllabus.trim()} hasExam={!!examData} />
-        </header>
+        </div>
         {recoveryBanner}
         </>
       )}
@@ -1301,7 +1301,7 @@ function QuestionsGeneratorInner() {
         <div className="eduq-grid-2 is-pair">
           <div>
             <label style={S.lbl}>{isSHS ? "Semester" : "Term"}</label>
-            <select value={term} onChange={e => setTerm(e.target.value)} style={S.sel}>
+            <select value={term} onChange={e => setTerm(e.target.value)} style={S.sel} aria-label={isSHS ? "Semester" : "Term"}>
               {termOptionsFor(className).map(t => <option key={t} value={t}>{t}</option>)}
             </select>
           </div>
@@ -1538,7 +1538,7 @@ function QuestionsGeneratorInner() {
               {idMode !== "none" && (
               <div>
                 <label style={{ ...S.lbl, marginBottom: 4 }}>Index number style</label>
-                <select value={idMode} onChange={e => customise(setIdMode)(e.target.value)} style={{ ...S.sel, minHeight: 40, padding: "8px 34px 8px 12px", fontSize: 13 }}>
+                <select aria-label="Index number style" value={idMode} onChange={e => customise(setIdMode)(e.target.value)} style={{ ...S.sel, minHeight: 40, padding: "8px 34px 8px 12px", fontSize: 13 }}>
                   {ID_MODES.filter(m => m.id !== "none").map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
                 </select>
               </div>
@@ -1598,7 +1598,7 @@ function QuestionsGeneratorInner() {
       {/* ── Review area: paper check + figures, set apart from the paper preview above ── */}
       {examData && (
         <section className="qa-review" aria-label="Review your paper">
-          <h3 className="qa-review-h" style={{ fontFamily: F }}>Review &amp; refine</h3>
+          <h2 className="qa-review-h" style={{ fontFamily: F }}>Review &amp; refine</h2>
           <p className="qa-review-d" style={{ fontFamily: F }}>Check the paper for problems and adjust its figures before you print or download it.</p>
           <PaperAudit examData={examData} setExamData={setExamData} targetLevels={cognitiveLevels} S={S} F={F} />
           <FigurePanel
@@ -1615,12 +1615,12 @@ function QuestionsGeneratorInner() {
       {/* ── Shading Sheet tab: its own page, like the Lesson Planner's tabs. Two A5 answer sheets per A4 landscape page, to cut out. ── */}
       {view === "booklet" && (
         <div data-testid="booklet-tab" role="tabpanel" aria-labelledby="qa-tab-booklet">
-          <header className="qa-hero qa-rise">
+          <div className="qa-hero qa-rise">
             <div className="qa-hero-row" style={{ marginBottom: 4 }}>
               <h1 style={{ fontFamily: F }}>Answer Booklet</h1>
               <p style={{ fontFamily: F }}>A cover, examiner's table and ruled answer pages for your structured and essay questions.</p>
             </div>
-          </header>
+          </div>
           {schoolExamCard}
           {(
             <div>
@@ -1635,12 +1635,12 @@ function QuestionsGeneratorInner() {
 
       {view === "shading" && (
         <div data-testid="shading-tab" role="tabpanel" aria-labelledby="qa-tab-shading">
-          <header className="qa-hero qa-rise">
+          <div className="qa-hero qa-rise">
             <div className="qa-hero-row" style={{ marginBottom: 4 }}>
               <h1 style={{ fontFamily: F }}>Shading Sheet</h1>
               <p style={{ fontFamily: F }}>An answer sheet for your objective questions, in BECE or WASSCE style.</p>
             </div>
-          </header>
+          </div>
       {schoolExamCard}
 
           {effClass && sameAsPaper && autoShadeCount > 0 && shadeMode === "paper" && (
@@ -1665,7 +1665,7 @@ function QuestionsGeneratorInner() {
           )}
         </div>
       )}
-    </div>
+    </main>
     {/* Room at the bottom of the page so the sticky action bar never covers the last card */}
     <div aria-hidden="true" style={{ height: examData ? 96 : 40 }} />
     <div className="qa-nav-space" aria-hidden="true" />
@@ -1674,7 +1674,7 @@ function QuestionsGeneratorInner() {
     {view === "generate" && examData && !loading && !barHidden && (
       <>
       {barMore && <div className="qa-bar-scrim" onClick={() => setBarMore(false)} aria-hidden="true" />}
-      <div className={`eduq-bar${navHidden ? " nav-hidden" : ""}`} style={{
+      <div role="region" aria-label="Paper actions" className={`eduq-bar${navHidden ? " nav-hidden" : ""}`} style={{
         position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 120,
         background: "var(--card-bg)", borderTop: "1px solid var(--border)",
         padding: "10px 12px max(10px, env(safe-area-inset-bottom, 10px))",

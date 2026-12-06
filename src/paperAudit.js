@@ -168,11 +168,20 @@ export function auditExam(exam) {
   const longCount = findings.filter(f => f.code === "longest-correct").length;
   if (keyed.length >= 8 && longCount / keyed.length >= 0.3) add("warn", "length-bias", {}, "Many correct options are the longest one. Pupils can pick the longest answer without knowing the topic.");
 
+  // Answer keys: an independent second check solved these questions differently from the key (see functions/_shared/answerCheck.js).
+  sections.forEach(sec => (sec.questions || []).forEach(q => {
+    if (q && q.keyCheck === "disputed") add("warn", "key-disputed", { section: sec.id, number: q.number }, `Q${q.number}: a second check solved this question differently from the answer key. Please confirm the correct option before you print.`);
+  }));
+
   // Figures: a question must never point at a picture that is not in the paper (the print would show an empty box).
   try {
     extractFigureSlots({ sections }).forEach(slot => {
       if (slotState(slot) !== "empty") return;
       add("warn", "missing-figure", { section: sections[slot.sIdx]?.id, number: slot.question.number }, `${slot.label} refers to a figure that is not in the paper yet. Open Figures & diagrams to draw it or add a picture.`);
+    });
+    // A freehand AI sketch cannot be checked for accuracy by the app (exact template drawings can): tell the teacher to look at it.
+    extractFigureSlots({ sections }).forEach(slot => {
+      if (slotState(slot) === "drawn" && slot.owner?.diagram?.source === "ai") add("tip", "figure-ai-sketch", { section: sections[slot.sIdx]?.id, number: slot.question.number }, `${slot.label}: this figure was sketched by AI and the app cannot check it for accuracy. Please look at it before you print.`);
     });
   } catch { /* a malformed old save: the figure check is skipped, every other check still runs */ }
 

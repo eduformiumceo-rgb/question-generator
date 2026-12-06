@@ -53,6 +53,7 @@ const KEYWORDS = {
   scale_reading: /measuring cylinder|thermometer|\bruler\b|ammeter|voltmeter|meter reading|dial|reading (?:on|of) the|volume of liquid|length of the (?:pencil|object|rod)/i,
   forces: /\bforces?\b[^.]{0,30}(?:act|on)|friction|resultant force|inclined plane|\bslope\b|balanced forces|weight and (?:the )?(?:normal|reaction)/i,
   apparatus: /filtration|filter paper|\bfunnel\b|distillation|condenser|collect(?:ing|ed)?[^.]{0,30}gas|over water|evaporat|separating (?:a )?mixture|set-?up/i,
+  heart: /\bheart\b|atrium|atria|ventricle|aorta|vena cava|pulmonary/i,
   cell: /plant cell|animal cell|\bcell\b[^.]{0,40}(?:nucleus|organelle|wall|vacuole)|nucleus|chloroplast|mitochondri/i,
   lens: /\blens\b|focal (?:length|point)|ray diagram|real image|virtual image/i,
   circuit: /circuit|battery|resistor|\bbulbs?\b|series|parallel/i,

@@ -260,7 +260,7 @@ export default function TopicSelector({
       {/* -- STEP 1: Class - always shown first -- */}
       <div style={{ marginBottom: className ? 20 : 0 }}>
         <StepLabel F={F} S={S} n={1}>Class *</StepLabel>
-        <select value={className} onChange={e => setClassName(e.target.value)} style={S.sel}>
+        <select aria-label="Class" value={className} onChange={e => setClassName(e.target.value)} style={S.sel}>
           <option value="">- Select Class -</option>
           {CLASS_GROUPS.map(group => (
             <optgroup key={group.label} label={group.label}>
@@ -274,7 +274,7 @@ export default function TopicSelector({
       {className && !isSHS && (
         <div style={{ marginBottom: subject ? 20 : 0 }}>
           <StepLabel F={F} S={S} n={2}>Subject *</StepLabel>
-          <select value={subject} onChange={e => setSubject(e.target.value)} style={S.sel}>
+          <select aria-label="Subject" value={subject} onChange={e => setSubject(e.target.value)} style={S.sel}>
             <option value="">- Select Subject -</option>
             {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
           </select>
@@ -285,7 +285,7 @@ export default function TopicSelector({
       {isSHS && (
         <div style={{ marginBottom: shsCourse ? 20 : 0 }}>
           <StepLabel F={F} S={S} n={2}>Programme / Course *</StepLabel>
-          <select value={shsCourse || ""} onChange={e => pickCourse(e.target.value)} style={S.sel}>
+          <select aria-label="Programme or course" value={shsCourse || ""} onChange={e => pickCourse(e.target.value)} style={S.sel}>
             <option value="">- Select Programme -</option>
             {Object.keys(SHS_COURSES).map(c => <option key={c} value={c}>{c}</option>)}
           </select>
@@ -296,7 +296,7 @@ export default function TopicSelector({
       {isSHS && shsCourse && (
         <div style={{ marginBottom: shsKey ? 20 : 0 }}>
           <StepLabel F={F} S={S} n={3}>Subject *</StepLabel>
-          <select value={shsKey || ""} onChange={e => pickShsSubject(e.target.value)} style={S.sel}>
+          <select aria-label="Subject" value={shsKey || ""} onChange={e => pickShsSubject(e.target.value)} style={S.sel}>
             <option value="">- Select Subject -</option>
             {shsSubjects.map(s => (
               <option key={s.key} value={s.key}>{s.label}{s.hasCurriculum ? "" : " (paste syllabus)"}</option>

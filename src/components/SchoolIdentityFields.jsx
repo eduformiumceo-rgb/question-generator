@@ -42,7 +42,7 @@ export default function SchoolIdentityFields({ S, schoolName, setSchoolName, sch
         </div>
         <div>
           <label style={S.lbl}>Emblem if no logo</label>
-          <select value={emblem} onChange={e => setEmblem(e.target.value)} style={S.sel} disabled={!!schoolLogo} title={schoolLogo ? "Your uploaded logo is used" : ""}>
+          <select aria-label="Emblem if no logo" value={emblem} onChange={e => setEmblem(e.target.value)} style={S.sel} disabled={!!schoolLogo} title={schoolLogo ? "Your uploaded logo is used" : ""}>
             <option value="auto">Generated school crest</option>
             <option value="none">No emblem</option>
           </select>

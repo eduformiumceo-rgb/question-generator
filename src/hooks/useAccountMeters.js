@@ -28,7 +28,9 @@ export function useAccountMeters() {
       if (!token) { setFreeUsage(null); return; }
       const res = await fetch(`${ACCOUNT_API}/free-usage`, { headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok) return;
-      setFreeUsage(await res.json());
+      const u = await res.json();
+      // only a real { remaining, limit } is shown; anything else keeps the default "N/day" label instead of printing "undefined / undefined"
+      if (u && Number.isFinite(Number(u.remaining)) && Number.isFinite(Number(u.limit))) setFreeUsage({ ...u, remaining: Number(u.remaining), limit: Number(u.limit) });
     } catch { /* non-critical - fail quietly, the server still enforces the real limit */ }
   }, []);
   useEffect(() => { fetchFreeUsage(); }, [fetchFreeUsage]);

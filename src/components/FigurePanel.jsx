@@ -29,7 +29,7 @@ export default function FigurePanel({ examData, setExamData, draw, S, F }) {
     if (draw?.state?.[slot.key] === "drawing") return "drawing";
     const st = slotState(slot), d = slot.owner?.diagram;
     if (st === "drawn" && d?.source === "template") return "exact";
-    if (st === "drawn" && d?.unverified) return "check";
+    if (st === "drawn" && (d?.unverified || d?.source === "ai")) return "check";   // a freehand drawing's shape cannot be verified by the app, so it is never presented as finished
     return st;
   };
   const counts = slots.reduce((a, s) => { const st = stateOf(s); a[st] = (a[st] || 0) + 1; return a; }, {});
@@ -41,7 +41,7 @@ export default function FigurePanel({ examData, setExamData, draw, S, F }) {
     const warn = st === "empty" || st === "check";
     return (
       <span style={{ fontSize: 12, fontWeight: 700, fontFamily: F, padding: "2px 8px", borderRadius: 999, whiteSpace: "nowrap",
-        background: warn ? "var(--warn-bg, #fff4d6)" : "var(--accent-soft)", color: warn ? "var(--warn-text, #8a5a00)" : "var(--accent)" }}>
+        background: warn ? "var(--warn-bg, #fff4d6)" : "var(--accent-soft)", color: warn ? "var(--warn-text, #8a5a00)" : "var(--accent-ink)" }}>
         {st === "drawing" ? "Drawing…" : (STATUS_TEXT[st] || st)}
       </span>
     );

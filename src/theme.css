@@ -25,6 +25,7 @@
   --text-muted:     #5A6478;
   --accent:         #0D9488;
   --accent-soft:    #E6F7F6;
+  --accent-ink:     #0B6B63;   /* accent-coloured TEXT on --accent-soft: 5.7:1 (the plain accent is only 3.4:1 there) */
   --accent-hover:   #0B7A70;
   --card-py: 28px; --card-px: 28px;
   --brand:          #14307A;   /* deep blue: headings, structure */
@@ -79,6 +80,7 @@
   --text-muted:     #AEAEB2;
   --accent:         #3ECBB3;
   --accent-soft:    rgba(255,255,255,.07);
+  --accent-ink:     #3ECBB3;
   --accent-hover:   #16AD93;
   --brand:          #A9C0F5;
   --brand-solid:    #16286A;
@@ -313,7 +315,7 @@ math mtext { font-family: "Times New Roman",Times,serif; }
 .qa-gen-btn span { font-size: 12.5px; font-weight: 500; opacity: .85; }
 .qa-gen-btn.is-free { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.4); }
 .qa-gen-btn.is-pro { background: var(--teal-bright); color: #052E2B; border: none; }
-.qa-gen-btn.is-pro span { opacity: .8; }
+.qa-gen-btn.is-pro span { opacity: 1; }   /* was .8: dimmed the dark-teal text to 4.06:1 on the teal button (needs 4.5:1) */
 .qa-gen-btn:disabled { cursor: not-allowed; }
 @media (hover: hover) { .qa-gen-btn.is-free:not(:disabled):hover { background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.65); } .qa-gen-btn.is-pro:not(:disabled):hover { background: var(--teal-bright-hover); } }
 .qa-gen-foot { margin: 14px 0 0; font-size: 12.5px; text-align: center; color: rgba(255,255,255,.65); }

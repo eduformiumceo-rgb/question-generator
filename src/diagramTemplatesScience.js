@@ -111,7 +111,15 @@ export const xyGraph = {
     if (p.style !== "line") P.forEach(q => { o += circle(q[0], q[1], 3.2, { fill: INK, sw: 0.5 }); });
     p.marks.forEach(m => {
       const x = X(clampX(m.x)), y = Y(clampY(m.y));
-      o += circle(x, y, 3.6, { fill: "#fff", sw: 1.6 }) + haloText(x + 9, y - 9, m.label, { size: 14, bold: true });
+      // The label goes on the side with free space: away from the line(s) that meet at this point (never struck through by them).
+      let k = 0, best = Infinity;
+      P.forEach((q, i) => { const d = (q[0] - x) ** 2 + (q[1] - y) ** 2; if (d < best) { best = d; k = i; } });
+      const unit = (a) => { const l = Math.hypot(a[0], a[1]) || 1; return [a[0] / l, a[1] / l]; };
+      const prev = P[k - 1] ? unit([P[k - 1][0] - x, P[k - 1][1] - y]) : [0, 0], next = P[k + 1] ? unit([P[k + 1][0] - x, P[k + 1][1] - y]) : [0, 0];
+      let ax = -(prev[0] + next[0]), ay = -(prev[1] + next[1]);
+      if (Math.hypot(ax, ay) < 0.25) { ax = 0; ay = -1; }            // a straight run: put it above
+      const l = Math.hypot(ax, ay); ax /= l; ay /= l;
+      o += circle(x, y, 3.6, { fill: "#fff", sw: 1.6 }) + haloText(x + ax * 14, y + ay * 14 + 4, m.label, { size: 14, bold: true });
     });
     return svgWrap(W, H, o);
   },
@@ -593,7 +601,7 @@ export const cell = {
    ═══════════════════════════════════════════════════════════════════ */
 export const lens = {
   id: "lens",
-  promptNote: "kind is convex or concave; objectDistance and focalLength are in the same unit; the image is worked out and drawn exactly (do not describe it).",
+  promptNote: "kind is convex or concave; objectDistance and focalLength are in the same unit. show is \"setup\" (object, lens and focal points only) or \"full\" (also the rays and the image, worked out exactly). USE \"setup\" whenever the question asks the pupil to find, state, describe or construct the image or its position, size or nature, because \"full\" prints the answer; use \"full\" only for a worked example.",
   label: "Lens ray diagram",
   subjects: "Science / Physics (convex and concave lenses, real and virtual images)",
   fields: [
@@ -601,16 +609,17 @@ export const lens = {
     { key: "objectDistance", label: "Object distance from the lens", type: "number" },
     { key: "focalLength", label: "Focal length", type: "number" },
     { key: "unit", label: "Unit", type: "text" },
+    { key: "show", label: "What to draw", type: "select", options: ["setup", "full"], help: "setup = object, lens and focal points only (the pupil finds the image). full = also the rays and the image (a worked example or a marking answer)" },
     { key: "objectDistanceLabel", label: "Printed object distance (optional)", type: "text", help: "e.g. 30 cm" },
     { key: "focalLengthLabel", label: "Printed focal length (optional)", type: "text", help: "e.g. 10 cm" },
   ],
-  defaults: { kind: "convex", objectDistance: 30, focalLength: 10, unit: "cm", objectDistanceLabel: "", focalLengthLabel: "" },
-  example: { kind: "convex", objectDistance: 30, focalLength: 10, unit: "cm", objectDistanceLabel: "30 cm", focalLengthLabel: "10 cm" },
+  defaults: { kind: "convex", objectDistance: 30, focalLength: 10, unit: "cm", show: "full", objectDistanceLabel: "", focalLengthLabel: "" },
+  example: { kind: "convex", objectDistance: 30, focalLength: 10, unit: "cm", show: "full", objectDistanceLabel: "30 cm", focalLengthLabel: "10 cm" },
   normalize(p) {
     if (!(Number(p.focalLength) > 0) || !(Number(p.objectDistance) > 0)) return null;   // zero or negative distances are not a lens problem
     const f = num(p.focalLength, NaN, 0.1, 1000), uo = num(p.objectDistance, NaN, 0.1, 1000);
     if (!(f > 0) || !(uo > 0)) return null;
-    return { kind: pick(p.kind, ["convex", "concave"], "convex"), objectDistance: uo, focalLength: f, unit: str(p.unit, 6) || "cm", objectDistanceLabel: str(p.objectDistanceLabel, 12), focalLengthLabel: str(p.focalLengthLabel, 12) };
+    return { kind: pick(p.kind, ["convex", "concave"], "convex"), show: pick(p.show, ["setup", "full"], "full"), objectDistance: uo, focalLength: f, unit: str(p.unit, 6) || "cm", objectDistanceLabel: str(p.objectDistanceLabel, 12), focalLengthLabel: str(p.focalLengthLabel, 12) };
   },
   render(p) {
     const convex = p.kind === "convex", f = p.focalLength, uo = p.objectDistance;
@@ -641,6 +650,11 @@ export const lens = {
     const tipY = oy, endX = W - 26, rightLen = endX - lx;
     const slopeCentre = (cy - tipY) / (lx - ox);                       // ray through the optical centre (undeviated)
     const yCentre = (x) => tipY + slopeCentre * (x - ox);
+    if (p.show === "setup") {
+      if (p.objectDistanceLabel) o += arrow(ox, cy + 44, lx, cy + 44, { both: true, w: 1.3, head: 7 }) + text((ox + lx) / 2, cy + 58, p.objectDistanceLabel, { size: 13 });
+      if (p.focalLengthLabel) o += arrow(lx, cy + 44, X(f), cy + 44, { both: true, w: 1.3, head: 7 }) + text((lx + X(f)) / 2, cy + 58, p.focalLengthLabel, { size: 13 });
+      return svgWrap(W, H, o);
+    }
     // rays are clipped so they never leave the page
     const clipTo = (x0, y0, slope, xEnd) => {
       let x1 = xEnd, y1v = y0 + slope * (xEnd - x0);
@@ -671,4 +685,52 @@ export const lens = {
   },
 };
 
-export const _templatesScience = [xyGraph, wave, foodWeb, scaleReading, forces, apparatus, cell, lens];
+
+/* ═══════════════════════════════════════════════════════════════════
+   HUMAN HEART (schematic, front view)
+   ═══════════════════════════════════════════════════════════════════ */
+// part -> [anchor x, anchor y, label x, label y]; the anchor sits ON the part
+const HEART_PARTS = {
+  vena_cava: [168, 62, 62, 40], right_atrium: [168, 146, 40, 150], right_ventricle: [186, 236, 40, 262], tricuspid_valve: [188, 204, 40, 206],
+  aorta: [345, 74, 424, 52], pulmonary_artery: [260, 59, 292, 24], pulmonary_vein: [382, 134, 436, 112],
+  left_atrium: [300, 148, 436, 166], bicuspid_valve: [282, 206, 436, 200], left_ventricle: [292, 252, 436, 270], septum: [235, 224, 100, 318],
+};
+export const heart = {
+  id: "heart",
+  label: "Human heart (labelled chambers, vessels and valves)",
+  subjects: "Science / Biology (circulatory system, blood flow)",
+  promptNote: "labels maps a part to the label to print. Parts: vena_cava, right_atrium, right_ventricle, tricuspid_valve, aorta, pulmonary_artery, pulmonary_vein, left_atrium, bicuspid_valve, left_ventricle, septum. Label the parts the pupils must identify with single capital letters (never their names). The heart is drawn as seen from the front, so the right side of the body is on the left of the page.",
+  fields: [
+    mapField("labels", "Labels", "one per line, part: label   e.g.  left_ventricle: B   (parts: vena_cava, right_atrium, right_ventricle, tricuspid_valve, aorta, pulmonary_artery, pulmonary_vein, left_atrium, bicuspid_valve, left_ventricle, septum; leave empty to letter every part)"),
+  ],
+  defaults: { labels: {} },
+  example: { labels: { right_atrium: "A", left_ventricle: "B", aorta: "C", vena_cava: "D" } },
+  normalize(p) {
+    const keys = Object.keys(HEART_PARTS);
+    let labels = strMap(isObj(p.labels) ? p.labels : {}, keys, 14);
+    if (!Object.keys(labels).length) labels = Object.fromEntries(keys.map((k, i) => [k, LETTERS[i]]));
+    return { labels };
+  },
+  render(p) {
+    const W = 480, H = 350;
+    const tube = (d, w = 24) => `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${w + 4}" stroke-linecap="butt"/><path d="${d}" fill="none" stroke="#e9e9e9" stroke-width="${w}" stroke-linecap="butt"/>`;
+    let o = "";
+    // great vessels sit behind the chambers
+    o += tube("M 262 130 C 262 42, 345 30, 345 104 L 345 150", 26);                                   // aorta (arch)
+    o += tube("M 212 130 L 212 80", 22) + tube("M 212 86 C 224 62, 262 54, 296 62", 18);   // pulmonary trunk and its branch (the other branch would cross the vena cava)
+    o += tube("M 168 34 L 168 118", 24);                                                                // vena cava
+    o += tube("M 330 148 L 412 126", 14) + tube("M 330 168 L 412 158", 14);                            // pulmonary veins
+    const chamber = (d, fill = "#f4f4f4") => `<path d="${d}" fill="${fill}" stroke="${INK}" stroke-width="2.2" stroke-linejoin="round"/>`;
+    o += chamber("M 132 124 C 132 102 158 98 190 106 L 228 114 L 228 180 L 148 180 C 134 168 130 146 132 124 Z");           // right atrium
+    o += chamber("M 338 128 C 338 106 312 100 282 108 L 242 116 L 242 180 L 322 180 C 336 170 340 150 338 128 Z");         // left atrium
+    o += chamber("M 148 180 L 228 180 L 228 274 C 206 298 172 286 158 250 C 150 228 146 204 148 180 Z");                   // right ventricle
+    o += chamber("M 242 180 L 322 180 C 336 226 328 282 292 318 C 266 340 242 318 242 270 Z", "#ececec");                  // left ventricle (thicker wall)
+    o += `<path d="M 228 114 L 242 116 L 242 270 L 228 274 Z" fill="#777" stroke="${INK}" stroke-width="1.6"/>`;           // septum
+    // atrio-ventricular valves: two flaps closing the opening into each ventricle
+    o += `<path d="M 156 182 L 188 204 L 222 182" fill="none" stroke="${INK}" stroke-width="2"/><path d="M 250 182 L 282 206 L 316 182" fill="none" stroke="${INK}" stroke-width="2"/>`;
+    Object.entries(p.labels).forEach(([k, lab]) => { const a = HEART_PARTS[k]; if (a) o += callout(a[0], a[1], a[2], a[3], lab, a[2] >= a[0] ? "start" : "end"); });
+    return svgWrap(W, H, o);
+  },
+};
+
+export const _templatesScience = [xyGraph, wave, foodWeb, scaleReading, forces, apparatus, cell, lens, heart];

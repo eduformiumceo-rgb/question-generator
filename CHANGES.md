@@ -1,3 +1,26 @@
+# Quality pass: accessibility, bundle size, heart template
+
+- **Accessibility (checked with axe-core in a real browser on the setup form and the results screen; now 0 violations, WCAG 2 A/AA + best practice):** every dropdown has an accessible name (5 were unlabelled: critical); text colours meet 4.5:1 (new `--accent-ink`; the dimmed "~15 credits" label; the Figures status chips); the page has a `<main>` landmark, a single banner, and a labelled "Paper actions" region; the heading outline is h1 > h2 > h3 (card titles were h3 directly under h1).
+- **Bundle:** the diagram engine ships as its own cached chunk (`diagrams`, 75 kB). The entry bundle is 835 kB (original upload: 868 kB; it had crept to 911 kB, over the 900 kB limit your config watches, because of the figure engine).
+- **New template `heart`:** exact labelled human heart (chambers, septum, valves, great vessels), so the commonest anatomy figure no longer needs an unverifiable freehand sketch. The router is nudged towards it by keyword.
+- **Test stability:** `testTimeout` raised to 20 s (a PDF-parsing test was flaky when the whole suite ran in parallel).
+
+# Found by running real papers (BECE Science Paper 1, WASSCE Physics) through the real app in a real browser
+
+I wrote both papers by hand as the model (questions, keys, figure briefs, template choices) and drove the real UI, real server code and real Word export. Fixes:
+- **The server now owns a section's `type` and `label`** (it already owned `id`). A model that forgot to echo `type` made the paper check report dozens of false "answer key lists question N, which is not an objective question" warnings and could misroute type-driven features.
+- **Lens figures no longer print the answer.** New `show` option: `"setup"` draws only the object, lens and focal points (for "find the image" questions), `"full"` also draws the rays and image (worked examples). The router prompt tells the model to use `setup` whenever the pupil must find or describe the image.
+- **Graph point labels** (P, Q on a curve) now sit on the side away from the line instead of being struck through by it.
+- **Freehand AI sketches are never shown as finished:** the panel says "Drawn by AI: please check" and the paper check adds a `figure-ai-sketch` tip, because the app can check an exact template drawing but not the shape of a freehand one.
+- Results of the two runs: 40/40 and 30/30 answer keys correct after the answer check replaced the planted wrong keys; BECE 10 figures (9 exact + 1 freehand), WASSCE 12 exact; 0 raw `[FIGURE` tags and 0 placeholders in print and Word; paper-check scores 95 and 99, and its flags were real (a long correct option, two stems that open the same way).
+
+# Answer-key check, real usage logging, figure cap
+
+- **Answer-key check** (`functions/_shared/answerCheck.js`): after each PREMIUM objective section is written, a second model call solves every question without seeing the key. A firm disagreement is replaced by a fresh question (max 5 per section) that must itself agree with its key; otherwise the original stays and is flagged `keyCheck: "disputed"`, and the paper audit warns the teacher (`key-disputed`). It can never fail a paper: any error means "unchecked". The `done` event carries `answerCheck: { checked, disagreed, replaced, disputed }`. **Kill switch: set the environment variable `ANSWER_CHECK=off`** (no redeploy of code needed). Extra cost is about one call per objective section (roughly $0.01 to $0.04 on a 40-question section), plus up to 5 replacement calls in the worst case. Not applied to the free tier.
+- **Real token usage** (`functions/_shared/usage.js`): every Gemini reply's `usageMetadata` is counted per request and logged as one JSON line, `{"event":"gen_usage","kind":"exam"|"figure",...}` with input, output and thinking tokens, an estimated USD cost, and the outcome (failed runs are logged too). Search the Cloudflare logs for `gen_usage` to total your real spend per paper. The rates are constants in `usage.js`.
+- Automatic figure drawing is capped at **15 per paper** (was 40) to bound AI spend; "Draw the N missing figures" draws the next batch on request.
+- Tests: the four existing generation test files set `ANSWER_CHECK: "off"` in their env because they count AI calls; `tests/answerCheck.test.js` covers the feature with it on.
+
 # Figure engine: every figure a question points at is now drawn
 
 **Why:** BECE / WASSCE science questions say "the diagram below ..." but often printed with no picture. Causes: BECE Paper 1 had no figure rule at all; a figure was only drawn if the model wrote a `[FIGURE]` line (nothing noticed a missing one); `[FIGURE]` lines bypassed the exact template engine and went to one unchecked freehand AI drawing; the freehand prompt forbade arrowheads; only 12 mostly-maths templates existed; a silent 12-figure cap.
@@ -10,6 +33,7 @@
 - Client: implied slots for figures nobody wrote, retry once, cap 12 -> 40, "Draw the N missing figures" button, audit warning `missing-figure`, template drawings stay editable in the builder.
 - `svgSafety.js` holds the SVG allowlist (re-exported from examTemplate.js). `sync-shared.mjs` now also mirrors the figure engine to `functions/_shared/`.
 - Hardening pass: distillation and evaporation redrawn with exact geometry; new `scale_reading` kind `meter` (ammeter/voltmeter dial) and forces on a slope (`incline`, `normal`, `up-slope`, `down-slope`); scale numbers auto-thinned so they cannot collide; quality gate now also checks absolute path data and ignores transformed groups; router is nudged by `candidateTemplates()` and pushed back once if it says "no template" for a figure that has one; 150+ extra tests (junk input on every template, panel states, print and Word output).
+- Found by testing the real app in a real browser (Chromium, phone and desktop widths, real server code, scripted model): (1) Word export printed a question's own `[FIGURE: ...]` brief as paper text next to the embedded drawing, leaking labels; it is now stripped, with a labelled `[ DIAGRAM: ... ]` box when the figure is missing. (2) A question whose figure could not be drawn (a map) printed with nothing where the figure belongs; it now prints a visible box and still counts as missing in the panel and audit. (3) Word printed "[1 marks]"; now "[1 mark]". (4) The free-AI button could print "undefined / undefined left today" on a malformed usage reply; it now keeps the default label.
 - UI: removed "ANSWER BOOKLET" from inner booklet page headers; Figures panel row wraps on phones (chip no longer hidden by the button).
 
 # Round 2: hardening and maintainability

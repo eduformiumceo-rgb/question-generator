@@ -147,3 +147,17 @@ export function aiDiagram(description, svg, extra = {}) {
     ...(extra.unverified ? { unverified: true } : {}),
   };
 }
+
+/**
+ * A figure the question needs but that could not be drawn (a map, a photograph, or a failed attempt).
+ * Marking the question as "diagram needed, no drawing" makes the printed paper show the dashed [ DIAGRAM: ... ] box,
+ * so the gap is visible on the page and the teacher can supply a picture, instead of the question silently printing
+ * with nothing where its figure should be. Only for implied slots: an explicit [FIGURE] line already prints its own box.
+ */
+export function markFigureMissing(setExamData, slot) {
+  if (!slot?.implied || slot.kind !== "question") return;
+  // "The figure that this question refers to: "A map of Ghana is shown below"" reads badly in a printed box
+  const quoted = /^The figure that this question refers to: "(.*)"$/.exec(slot.description || "");
+  const description = quoted ? `${quoted[1].replace(/[.:]+$/, "")}: picture to be added` : slot.description || "Figure";
+  setSlotDiagram(setExamData, slot, { needed: true, description, generatable: false, template: null, params: null, svg: null, useDrawing: false, source: "missing" });
+}

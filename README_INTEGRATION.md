@@ -173,6 +173,8 @@ GEMINI_API_KEY               → same paid key generate-premium.js already uses 
 PROD_PAYSTACK_SECRET_KEY    → sk_live_... (can be the same Paystack account as the Lesson Planner, or a new one)
 DEV_PAYSTACK_SECRET_KEY     → sk_test_...
 ```
+ANSWER_CHECK                 → optional. Set to "off" to switch the independent answer-key check off (premium objective
+                               sections). Leave unset to keep it on. Takes effect on the next request.
 
 ## 4. Render the page + wire the payment callback route
 ```jsx

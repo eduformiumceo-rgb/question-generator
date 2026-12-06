@@ -28,7 +28,7 @@ import {
 import { clampIdDigits, DEFAULT_NOTICE } from "./examTemplate.js";
 import { splitMath, latexToOmml, cleanXmlDeep } from "./mathText.js";
 import { buildSpec } from "./tableOfSpec.js";
-import { removeFirstFigureLine, ownerDrawing } from "./partFigures.js";
+import { removeFirstFigureLine, ownerDrawing, figureLines, figureInfo } from "./partFigures.js";
 import { getWassceProfile, wassceCoverCode, wasscePaper2Code, wassceSchemeNotes, stripMarkup } from "./wassceStyle.js";
 import { answerableMarks, getBeceProfile, minutesLabel, cleanBeceTitle, BECE_OBJECTIVE_INSTRUCTIONS, beceNeedsExaminerBox, beceSchemeNotes, beceCoverCode } from "./beceStyle.js";
 
@@ -568,14 +568,19 @@ function diagramParagraphs(q, meta, sectionId, labels) {
   if (run) {
     return [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 100, after: 100 }, keepNext: false, children: [run] })];
   }
-  return [new Paragraph({
+  return [figurePlaceholder(q.diagram.description || "see description")];
+}
+
+/** The dashed grey box that marks a figure the paper needs but does not have (same idea as the printed page). */
+function figurePlaceholder(description) {
+  return new Paragraph({
     alignment: AlignmentType.CENTER,
     spacing: { before: 100, after: 100 },
     indent: { left: NUM_INDENT, right: 100 },
     shading: { type: ShadingType.CLEAR, fill: "F5F5F6", color: "auto" },
     border: { top: line(6, "888888"), bottom: line(6, "888888"), left: line(6, "888888"), right: line(6, "888888") },
-    children: [new TextRun({ text: `[ DIAGRAM: ${q.diagram.description || "see description"} ]`, italics: true, color: GREY, size: 21 })],
-  })];
+    children: [new TextRun({ text: `[ DIAGRAM: ${description} ]`, italics: true, color: GREY, size: 21 })],
+  });
 }
 
 function ansLinesDocx(n) {
@@ -618,6 +623,9 @@ function questionParagraphs(q, section, meta, layout, W, labels) {
     const hm = String(q.text || "").match(/^\s*##\s*(.+?)\s*(?:\n|$)/);
     if (hm) { subhead = hm[1]; qtext = String(q.text).replace(/^\s*##\s*.+?(?:\n|$)/, ""); }
   }
+  // A question's own "[FIGURE: ...]" line is a drawing brief, never paper text: the drawing (or a labelled box) takes its place below the stem.
+  const qFigLine = figureLines(qtext)[0] || "";
+  if (qFigLine) qtext = removeFirstFigureLine(qtext);
   const stem = splitPipe(qtext, W);
   const out = [...(subhead ? [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 280, after: 80 }, children: [new TextRun({ text: subhead, bold: true, size: 24, smallCaps: true })] })] : []), new Paragraph({
     keepNext: hasOptions || hasParts || !!q.diagram?.needed || !!q.image?.src, keepLines: true,
@@ -628,11 +636,12 @@ function questionParagraphs(q, section, meta, layout, W, labels) {
       new TextRun({ text: `${q.number}.`, bold: true }),
       new TextRun({ text: "\t" }),
       ...textRuns(stem.text),
-      ...(hasParts ? [] : BX.bece ? (BX.show && !BX.obj ? [new TextRun({ text: `\t[${q.marks} marks]` })] : []) : [new TextRun({ text: `\t[${q.marks}]`, bold: true })]),
+      ...(hasParts ? [] : BX.bece ? (BX.show && !BX.obj ? [new TextRun({ text: `\t[${q.marks} ${Number(q.marks) === 1 ? "mark" : "marks"}]` })] : []) : [new TextRun({ text: `\t[${q.marks}]`, bold: true })]),
     ],
   })];
   out.push(...stem.extra);
   out.push(...diagramParagraphs(q, meta, section.id, labels));
+  if (qFigLine && !q.diagram?.needed && !(q.image && isSafeImageDataUrl(q.image.src))) out.push(figurePlaceholder(figureInfo(qFigLine).desc || "see description"));
   if (hasOptions) out.push(...optionParagraphs(q.options, layout, W));
   if (BX.wassce && BX.ans && !hasParts && !hasOptions && !BX.obj && !String(qtext || "").split("\n").some(isPipeRow)) ansLinesDocx(Math.round((Number(q.marks) || 1) * 1.5)).forEach(a => out.push(a));
   const partFig = (p) => {
@@ -722,7 +731,7 @@ function answerKeyParagraphs(examData, meta, totalMarks, W) {
         keepNext: true, spacing: { before: 180, after: 40 },
         tabStops: [marksTab(W)],
         border: { bottom: line(4, "BBBBBB") },
-        children: [new TextRun({ text: `Question ${q.number}`, bold: true }), new TextRun({ text: BX.bece ? `\t[${q.marks} marks]` : `\t[${q.marks}]`, bold: true })],
+        children: [new TextRun({ text: `Question ${q.number}`, bold: true }), new TextRun({ text: BX.bece ? `\t[${q.marks} ${Number(q.marks) === 1 ? "mark" : "marks"}]` : `\t[${q.marks}]`, bold: true })],
       }));
       const gl = String(q.markingGuide || "").split(/\r?\n/).filter(l => l.trim());
       if (BX.bece && gl.some(l => l.includes("::"))) {

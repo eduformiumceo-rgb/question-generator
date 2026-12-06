@@ -54,9 +54,9 @@ describe("WizardProgress", () => {
 });
 
 describe("CardTitle and Welcome", () => {
-  it("CardTitle renders the heading text as a plain h3 with no icon tile", () => {
+  it("CardTitle renders the heading text as a plain h2 with no icon tile (the page title is the only h1)", () => {
     render(<CardTitle F="sans-serif">Curriculum <span>(GES / NaCCA)</span></CardTitle>);
-    expect(screen.getByRole("heading", { level: 3 }).textContent).toBe("Curriculum (GES / NaCCA)");
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Curriculum (GES / NaCCA)");
     expect(document.querySelector(".qa-tile")).toBeNull();
   });
   it("Welcome shows a tidy grid of four features (title + detail each), with no icons", () => {
