@@ -20,6 +20,7 @@
  *     silently do nothing; they never throw into the page.
  *   - Crash-loop guard: if restoring a paper crashes the page twice in a row, the paper is discarded.
  */
+import { validateSelection } from "./internationalCurricula.js";
 
 export const DRAFT_VERSION = 1;
 export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;   // a wizard draft or paper copy is kept 7 days from its last change
@@ -114,6 +115,8 @@ export function sanitizeWizard(f) {
   const out = {};
   const put = (k, v) => { if (v !== undefined) out[k] = v; };
   put("className", str(f.className, 40));
+  // the curriculum choice is kept only if it is a real selection (a stale or edited draft can never inject an unknown one)
+  { const v = validateSelection(f.curriculum); if (v.ok) put("curriculum", { id: v.id, levelKey: v.levelKey, year: v.year }); }
   put("term", str(f.term, 40));
   put("examType", str(f.examType, 60));
   const dm = f.durationMinutes;

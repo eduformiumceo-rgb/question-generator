@@ -8,6 +8,7 @@ import fs from "fs";
 const SHARED = [
   "beceStyle.js", "wassceStyle.js", "freeTierLimits.js", "mathPrompt.js", "moderation.js", "regenPrompt.js",
   // the figure engine: the server draws and checks figures with exactly the code the browser prints them with
+  "internationalCurriculaData.js", "internationalCurricula.js", "curriculumProfiles.js",
   "svgSafety.js", "figureContract.js", "diagramRegistry.js", "diagramTemplates.js", "diagramTemplatesGeometry.js", "diagramTemplatesMisc.js", "diagramTemplatesScience.js",
 ];
 const root = new URL("../", import.meta.url);

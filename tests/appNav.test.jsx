@@ -25,7 +25,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); localStorage.clear(); vi.restoreAllMocks(); });
 
 const tab = (name) => screen.getAllByRole("tab", { name })[0];
-const wizardClass = () => document.querySelector(".qa-flow select");   // first select inside the Assessment form is the Class select
+const wizardClass = () => document.querySelector('.qa-flow select[aria-label="Class"]');   // the Class select (the Curriculum select now comes before it, so position is not a safe way to find it)
 
 describe("tabs live in the address", () => {
   it("opens straight on the Shading Sheet tab from #shading, and on Assessment with no hash", async () => {

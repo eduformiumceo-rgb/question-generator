@@ -18,6 +18,9 @@ import React, { useState, useMemo, useRef, useCallback, useEffect } from "react"
 import { F, S, Spinner } from "./sharedStyles.jsx";
 import ExamStructureBuilder, { DEFAULT_SECTIONS, paperTotals, nextSectionId, sectionLabel } from "./components/ExamStructureBuilder.jsx";
 import TopicSelector from "./components/TopicSelector.jsx";
+import CurriculumPicker, { GHANA } from "./components/CurriculumPicker.jsx";
+import GeneralSelector from "./components/GeneralSelector.jsx";
+import { validateSelection } from "./internationalCurricula.js";
 import { useAccountMeters } from "./hooks/useAccountMeters.js";
 import { TAB_HASH, TAB_TITLE, viewFromHash, RESPONSIVE_CSS } from "./generatorTabs.js";
 import FigurePanel from "./components/FigurePanel.jsx";
@@ -170,6 +173,11 @@ function QuestionsGeneratorInner() {
   const [shsKey, setShsKey] = useState(D.shsKey ?? "");            // SHS only: internal curriculum key, e.g. "Biology (GS)"
   const programme = isSHS ? shsCourse : "";          // sent to the AI, printed on the paper, saved with the exam
   const [selectedTopics, setSelectedTopics] = useState(D.selectedTopics ?? []);
+  // Which curriculum the school follows. Ghana (the default) uses the original selectors untouched; any other curriculum swaps in
+  // InternationalSelector and sends the choice to the server, which re-validates it before it shapes the prompt.
+  const [curriculum, setCurriculum] = useState(() => { const v = validateSelection(D.curriculum); return v.ok && v.id === "general" ? { id: v.id, levelKey: v.levelKey, year: v.year } : { id: GHANA, levelKey: "", year: "" }; });
+  const isIntl = curriculum.id !== GHANA;
+  const intlSelection = isIntl && curriculum.levelKey ? { id: "general", levelKey: curriculum.levelKey, year: "" } : null;
   const [draftStrands, setDraftStrands] = useState(D.strands ?? []); // the strands ticked in the topic picker (it owns them; we only remember them)
   const [pastedSyllabus, setPastedSyllabus] = useState(D.pastedSyllabus ?? "");
 
@@ -225,12 +233,12 @@ function QuestionsGeneratorInner() {
   // paper has for the chosen subject (Paper 2 then Paper 1, sections, number of
   // questions, "answer any N", marks, time, instructions, marking scheme format),
   // so nothing else needs setting by hand. Every mock exam uses this style.
-  const publicAvailable = isBeceClass(className) || isSHS;
+  const publicAvailable = !isIntl && (isBeceClass(className) || isSHS);
   const isMock = examType === "Mock Exam";
   const [examStyle, setExamStyle] = useState(D.examStyle ?? "school"); // "school" | "public"
   const styleChosenByUser = useRef(!!D.styleChosen);
-  const beceActive = examStyle === "public" && isBeceClass(className);
-  const wassceActive = examStyle === "public" && isSHS && !isBeceClass(className);
+  const beceActive = !isIntl && examStyle === "public" && isBeceClass(className);
+  const wassceActive = !isIntl && examStyle === "public" && isSHS && !isBeceClass(className);
   const publicActive = beceActive || wassceActive;
   // The profile of the chosen public exam (BECE for JHS, WASSCE for SHS): both carry the same fields.
   const beceProfile = useMemo(() => (!subject ? null : beceActive ? getBeceProfile(subject) : wassceActive ? getWassceProfile(subject) : null), [beceActive, wassceActive, subject]);
@@ -438,8 +446,9 @@ function QuestionsGeneratorInner() {
   // checked when the Free button specifically is the one clicked.
   const validate = (tierArg) => {
     if (!className.trim()) return "Please choose a class/grade.";
-    if (isSHS && !shsCourse) return "Please choose a programme / course.";
+    if (!isIntl && isSHS && !shsCourse) return "Please choose a programme / course.";
     if (!subject.trim()) return "Please choose a subject.";
+    if (isIntl && !curriculum.levelKey) return "Please choose the learners' age.";
     if (!selectedTopics.length && !pastedSyllabus.trim()) return "Select at least one topic, upload your scheme, or paste a syllabus.";
     if (!activeSections.length) return "Enable at least one exam section.";
     const tooMany = activeSections.find(s => Number(s.questionCount) > 60);
@@ -480,6 +489,14 @@ function QuestionsGeneratorInner() {
     }
   }, []);
 
+  /** Switching curriculum starts the class, subject and topics afresh (a Cambridge subject must never leak into a Ghana paper). */
+  const changeCurriculum = (id) => {
+    if (id === curriculum.id) return;
+    setCurriculum({ id, levelKey: "", year: "" });
+    setClassName(""); setSubject(""); setShsCourse(""); setShsKey("");
+    setSelectedTopics([]); setDraftStrands([]); setPastedSyllabus("");
+  };
+
   /** Replace one question on the finished paper (standard papers; BECE/WASSCE sections are regenerated whole). */
   const handleReplaceQuestion = async ({ section, question, avoid, note }) => {
     const hasGuide = (examData?.sections || []).some(s => (s.questions || []).some(q => String(q.markingGuide || "").trim()));
@@ -489,6 +506,7 @@ function QuestionsGeneratorInner() {
         settings: {
           tier: examTier || "premium", className, programme, subject, term, examType, durationMinutes,
           topics: selectedTopics, pastedSyllabus, difficulty, languageStyle, cognitiveLevels, includeMarkingScheme: hasGuide, examStyle: "school",
+          ...(intlSelection ? { curriculum: intlSelection } : {}),
         },
         section, question, avoid, note,
       });
@@ -508,6 +526,7 @@ function QuestionsGeneratorInner() {
     difficulty, languageStyle, cognitiveLevels,
     sections: activeSections, allowDiagrams, includeMarkingScheme,
     examStyle: wassceActive ? "wassce" : beceActive ? "bece" : "school",
+    ...(intlSelection ? { curriculum: intlSelection } : {}),
   });
 
   /** resumeFrom: { sections, title, instructions } kept from an interrupted run. Only the missing sections are then written (and charged). */
@@ -737,6 +756,7 @@ function QuestionsGeneratorInner() {
   /** Back to a blank wizard (also the "Start fresh" button and sign-out). paper:true clears the paper on screen too. */
   const resetWizard = ({ paper = false } = {}) => {
     stopFigureDrawing();
+    setCurriculum({ id: GHANA, levelKey: "", year: "" });
     setClassName(""); setTerm("Term 1"); setAcademicYear(currentAcademicYear()); setExamType("Class Test"); setDurationMinutes(60);
     setSubject(""); setShsCourse(""); setShsKey("");
     setSelectedTopics([]); setDraftStrands([]); setPastedSyllabus("");
@@ -755,9 +775,9 @@ function QuestionsGeneratorInner() {
 
   // 1. The paper setup: written shortly after every change, and the moment the page is hidden or closed.
   const wizardFields = useMemo(() => ({
-    className, term, academicYear, examType, durationMinutes, subject, shsCourse, shsKey, selectedTopics, strands: draftStrands, pastedSyllabus,
+    className, curriculum, term, academicYear, examType, durationMinutes, subject, shsCourse, shsKey, selectedTopics, strands: draftStrands, pastedSyllabus,
     difficulty, languageStyle, cognitiveLevels, sections, allowDiagrams, includeMarkingScheme, examStyle, styleChosen: styleChosenByUser.current,
-  }), [className, term, academicYear, examType, durationMinutes, subject, shsCourse, shsKey, selectedTopics, draftStrands, pastedSyllabus,
+  }), [className, curriculum, term, academicYear, examType, durationMinutes, subject, shsCourse, shsKey, selectedTopics, draftStrands, pastedSyllabus,
     difficulty, languageStyle, cognitiveLevels, sections, allowDiagrams, includeMarkingScheme, examStyle]);
   useAutosave(wizardFields, (f) => saveWizardDraft(f, uidRef.current), { delay: 700 });
 
@@ -1216,7 +1236,17 @@ function QuestionsGeneratorInner() {
       {/* ── Curriculum + Topics (GES / NaCCA) - CLASS FIRST, matching
            the real Lesson Planner's flow exactly. Everything else in the
            form follows from this, so it comes first on the page too. ── */}
-      <TopicSelector
+      <CurriculumPicker curriculumId={curriculum.id} onChange={changeCurriculum} S={S} F={F} />
+      {isIntl ? (
+        <GeneralSelector
+          className={className} setClassName={setClassName}
+          curriculum={curriculum} setCurriculum={setCurriculum}
+          subject={subject} setSubject={setSubject}
+          pastedSyllabus={pastedSyllabus} setPastedSyllabus={setPastedSyllabus}
+          S={S} F={F}
+        />
+      ) : (
+        <TopicSelector
         initialStrands={D.strands} onStrandsChange={setDraftStrands}
         subject={subject} setSubject={setSubject}
         className={className} setClassName={setClassName}
@@ -1229,6 +1259,7 @@ function QuestionsGeneratorInner() {
         onLoginRequired={() => setShowAuthModal(true)}
         S={S} F={F}
       />
+      )}
 
       {!className && <Welcome F={F} />}
 

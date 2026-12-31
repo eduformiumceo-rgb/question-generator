@@ -16,6 +16,7 @@
 import { DIAGRAM_GUIDE } from "./diagramGuide.js";
 import { beceStyleBlock, beceSchemeBlock } from "./beceStyle.js";
 import { wassceStyleBlock, wassceSchemeBlock } from "./wassceStyle.js";
+import { curriculumContext, curriculumPromptBlock } from "./curriculumProfiles.js";
 import { mathRulesBlock } from "./mathPrompt.js";
 import { regenRulesBlock } from "./regenPrompt.js";
 
@@ -28,6 +29,8 @@ export function buildSectionPrompt(cfg, section, isFirstSection, feedback = "") 
     cognitiveLevels = ["Recall", "Application"], allowDiagrams = true,
     includeMarkingScheme = true,
   } = cfg;
+  // An international curriculum (Cambridge, IB, ...) replaces every "Ghana GES" phrase below; absent, the prompt is exactly the Ghana one.
+  const intl = curriculumContext(cfg.curriculum);
   const isBece = cfg.examStyle === "bece";
   const isWassce = cfg.examStyle === "wassce";
   const startNum = (isBece || isWassce) ? (Number(section.numberFrom) || 1) : 1;
@@ -56,13 +59,13 @@ export function buildSectionPrompt(cfg, section, isFirstSection, feedback = "") 
     : `"markingGuide": ""               // marking scheme was NOT requested for this paper - always return an empty string here, do not write any marking guidance`;
 
   const markingRulesBlock = (includeMarkingScheme && isWassce) ? wassceSchemeBlock(cfg, section) : (includeMarkingScheme && isBece) ? beceSchemeBlock(cfg, section) : includeMarkingScheme ? `
-MARKING SCHEME RULES (GES/WAEC convention - "markingGuide" must follow the format for this section's type)
+MARKING SCHEME RULES (${intl ? intl.markingHeader : "GES/WAEC convention"} - "markingGuide" must follow the format for this section's type)
 ${section.type === "objective" ? `- Objective: one line stating the correct option's letter, then a brief clause on why it's correct AND a brief clause on why each of the other three options is a plausible-but-wrong distractor (e.g. "B is correct - mitochondria release energy via respiration. A is wrong because...; C confuses...; D confuses...").` : ""}${section.type === "structured" ? `- Structured: a POINT-BY-POINT breakdown that allocates every mark to a specific idea, step, or fact - never a vague paragraph. Format each part as a short list, e.g. "(a) [1] correct formula stated; [1] correct substitution; [1] correct final answer with unit." State any acceptable alternative methods/answers, and note common wrong answers that must NOT receive credit even if superficially similar.` : ""}${section.type === "essay" ? `- Essay: a BANDED RUBRIC with 3 levels matching WAEC/GES essay-marking convention, each with a mark range and a one-sentence descriptor of what that band's response looks like, e.g. "Level 1 (1-${Math.ceil(section.marksPerQuestion*0.3)}): superficial response, little relevant content. Level 2 (${Math.ceil(section.marksPerQuestion*0.3)+1}-${Math.ceil(section.marksPerQuestion*0.7)}): relevant content with some development, limited critical engagement. Level 3 (${Math.ceil(section.marksPerQuestion*0.7)+1}-${section.marksPerQuestion}): well-developed, critically engaged, addresses the question fully." Then list 3-5 specific content points a strong answer would include.` : ""}
 - Every marking guide must be specific enough that a different teacher, reading only the marking guide, could mark a pupil's script consistently - vague guidance like "award marks for a good answer" is not acceptable.` : `
 MARKING SCHEME RULES
 - The teacher requested QUESTIONS ONLY for this paper - do not write a marking guide, model answer, or point allocation of any kind. Leave "markingGuide" as an empty string "" for every question. Still set "marks" on each question/part normally (the mark allocation itself is part of the question paper, not the marking scheme).`;
 
-  return `You are an expert examiner writing ONE SECTION of a ${examType} for a Ghana Education Service (GES/NaCCA) school. Other sections are generated separately - write ONLY this section's questions, nothing else.
+  return `You are an expert examiner writing ONE SECTION of a ${examType} for ${intl ? intl.schoolPhrase : "a Ghana Education Service (GES/NaCCA) school"}. Other sections are generated separately - write ONLY this section's questions, nothing else.
 
 Return ONLY valid JSON - no markdown fences, no commentary - matching exactly this shape:
 
@@ -97,12 +100,12 @@ Return ONLY valid JSON - no markdown fences, no commentary - matching exactly th
 
 ${allowDiagrams ? DIAGRAM_GUIDE + "\n\n" : ""}SECTION PARAMETERS
   School: ${schoolName || "(not specified)"} | Class: ${className || "(not specified)"} | Subject: ${subject || "(not specified)"} | Term: ${term || "(not specified)"}${shsNote}${beceNote}
-  Exam type: ${examType} | Duration: ${durationMinutes} minutes | Curriculum: GES (Ghana Education Service / NaCCA)
+  Exam type: ${examType} | Duration: ${durationMinutes} minutes | Curriculum: ${intl ? intl.curriculumLine : "GES (Ghana Education Service / NaCCA)"}
   Topics: ${topicLine}
   ${pastedSyllabus ? `Pasted syllabus/reference text (authoritative scope):\n"""\n${pastedSyllabus}\n"""` : ""}
   Difficulty: ${difficulty} | Language style: ${languageStyle === "Simple" ? "simple and clear" : languageStyle === "Advanced" ? "advanced academic wording" : "balanced"} | Cognitive levels: ${cognitiveLevels.join(", ")}
   Diagrams: ${allowDiagrams ? "allowed - see the DIAGRAM TEMPLATES above; only set generatable=true when a template fits exactly" : "do not request diagrams (set needed=false on every question)"}
-
+${intl ? curriculumPromptBlock(cfg.curriculum, subject) + "\n" : ""}
 THIS SECTION MUST HAVE EXACTLY ${section.questionCount} question(s), ${section.marksPerQuestion} mark(s) each (${sectionMarks} marks total for this section).
 
 STRICT RULES

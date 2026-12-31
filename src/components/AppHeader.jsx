@@ -5,7 +5,7 @@
  *
  * Kept deliberately quiet: appearance (light/dark), install and legal links live in the avatar menu.
  */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { F, S } from "../sharedStyles.jsx";
 import coinIcon from "../assets/dollar.png";
 import { getThemeMode, setThemeMode } from "../theme.js";
@@ -98,6 +98,32 @@ const HEADER_CSS = `
 
 export default function AppHeader({ user, creditBalance, toDisplayCredits, onSignIn, onTopUp, onSignOut, canInstall, onInstall, savedCount, onOpenSaved }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const btnRef = useRef(null), menuRef = useRef(null);
+  // Where to draw the menu: directly under the avatar button, right edges lined up. (The header's content sits in a centred
+  // column on a wide screen, so pinning the menu to the WINDOW's edge left it hundreds of pixels away from its button.)
+  const [anchor, setAnchor] = useState(null);
+  useLayoutEffect(() => {
+    if (!menuOpen) return undefined;
+    const place = () => {
+      const r = btnRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const vw = document.documentElement.clientWidth;        // excludes the scrollbar, which fixed positioning also ignores
+      setAnchor({ top: Math.round(r.bottom + 10), right: Math.max(12, Math.round(vw - r.right)) });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+  }, [menuOpen]);
+  // Keyboard users: focus moves into the menu when it opens and back to the button when it closes. A mouse or touch user gets no
+  // focus ring at all (a click has detail >= 1; Enter or Space on the button gives a click with detail 0).
+  const viaKeyboard = useRef(false), wasOpen = useRef(false);
+  useEffect(() => {
+    if (menuOpen && viaKeyboard.current) menuRef.current?.querySelector("a, button")?.focus();
+    else if (!menuOpen && wasOpen.current && viaKeyboard.current) btnRef.current?.focus();
+    if (!menuOpen) viaKeyboard.current = false;
+    wasOpen.current = menuOpen;
+  }, [menuOpen]);
   const closeMenu = () => setMenuOpen(false);
   const [themeMode, setMode] = useState(getThemeMode);
   const pickTheme = (m) => { setMode(m); setThemeMode(m); };
@@ -109,7 +135,7 @@ export default function AppHeader({ user, creditBalance, toDisplayCredits, onSig
 
   useEffect(() => {
     if (!menuOpen) return;
-    const onKey = (e) => { if (e.key === "Escape") setMenuOpen(false); };
+    const onKey = (e) => { if (e.key === "Escape") { viaKeyboard.current = true; setMenuOpen(false); } };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [menuOpen]);
@@ -148,7 +174,7 @@ export default function AppHeader({ user, creditBalance, toDisplayCredits, onSig
               </button>
             )}
 
-              <button className={`qh-hbg${menuOpen ? " is-open" : ""}`} onClick={() => setMenuOpen((o) => !o)} aria-label="Menu" aria-expanded={menuOpen}>
+              <button ref={btnRef} className={`qh-hbg${menuOpen ? " is-open" : ""}`} onClick={(e) => { viaKeyboard.current = e.detail === 0; setMenuOpen((o) => !o); }} aria-label="Menu" aria-expanded={menuOpen}>
                 <span className="qh-avatar">
                   <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700, color: "#fff", fontFamily: F, userSelect: "none" }}>
                     {user ? getInitials(user) : "G"}
@@ -168,7 +194,7 @@ export default function AppHeader({ user, creditBalance, toDisplayCredits, onSig
       {menuOpen && (
         <>
           <div className="qh-overlay" onClick={closeMenu} />
-          <div className="qh-menu" role="menu">
+          <div className="qh-menu" role="dialog" aria-label="Account menu" ref={menuRef} style={anchor ? { top: anchor.top, right: anchor.right } : undefined}>
             {user && (
               <div className="qh-who">
                 <div className="qh-who-name">{user.name || user.email}</div>
@@ -176,7 +202,7 @@ export default function AppHeader({ user, creditBalance, toDisplayCredits, onSig
               </div>
             )}
             <div className="qh-list">
-              <a className="qh-row" role="menuitem" href={HUB_HOME} onClick={closeMenu}>
+              <a className="qh-row" href={HUB_HOME} onClick={closeMenu}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
                 Back to Eduformium Hub
               </a>
@@ -188,7 +214,7 @@ export default function AppHeader({ user, creditBalance, toDisplayCredits, onSig
                 ))}
               </div>
               {canInstall && (
-                <button className="qh-row" role="menuitem" onClick={() => { closeMenu(); onInstall(); }}>
+                <button className="qh-row" onClick={() => { closeMenu(); onInstall(); }}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>
                   Install app
                 </button>
@@ -196,7 +222,8 @@ export default function AppHeader({ user, creditBalance, toDisplayCredits, onSig
               {user && (
                 <>
                   <div className="qh-row-sep" role="separator" />
-                  <button className="qh-row qh-row-out" role="menuitem" onClick={() => { closeMenu(); onSignOut(); }}>Sign out</button>
+                  <button className="qh-row qh-row-out" onClick={() => { closeMenu(); onSignOut(); }}>Sign out</button>
+                  <a className="qh-row" href="https://app.eduformium.com/delete-account" target="_blank" rel="noopener noreferrer" onClick={closeMenu}>Delete account</a>
                 </>
               )}
             </div>

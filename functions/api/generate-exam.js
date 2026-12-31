@@ -58,6 +58,7 @@ import { renderDiagramTemplate, describeTemplatesForPrompt, candidateTemplates }
 import { lintFigureSVG, requiredLabels, isSafeGeneratedSVG } from "../_shared/svgSafety.js";
 import { withUsage, addUsage, logUsage } from "../_shared/usage.js";
 import { checkAndRepairObjective, buildSolverPrompt, parseSolverReply } from "../_shared/answerCheck.js";
+import { validateSelection } from "../_shared/internationalCurricula.js";
 import { repairLatexJson } from "../_shared/mathJson.js";
 import { FREE_TIER_MAX_SECTIONS, FREE_TIER_MAX_TOTAL_QUESTIONS, FREE_TIER_ALLOWED_TYPES, FREE_TIER_DAILY_LIMIT } from "../_shared/freeTierLimits.js";
 
@@ -503,10 +504,14 @@ async function handleSuggestTopics(body, env) {
   const { subject, className, strand } = body;
   const programme = String(body.programme || "").replace(/[^A-Za-z &/-]/g, "").trim().slice(0, 40);
   if (!subject || !className) return jsonResp({ error: "Subject and class are required." }, 400);
+  // An international curriculum is described from the registry (never from free text) so a typed field cannot steer the prompt.
+  const sel = validateSelection(body.curriculum);
   try {
-    const prompt = `List 6-10 exam-worthy topic names for GES ${subject}, class "${className}"${programme && programme !== "Core Subjects" ? ` (${programme} programme)` : ""}${strand ? `, within the strand "${strand}"` : ""}. Return ONLY a JSON array of short topic-name strings, nothing else.`;
-    const raw = await callAI(env, "You output only valid JSON arrays of strings, nothing else.", prompt, 500, 15000);
-    const topics = JSON.parse(raw.match(/\[[\s\S]*\]/)?.[0] || "[]");
+    const prompt = sel.ok
+      ? `List 8-12 exam-worthy topic names for ${sel.curriculumLabel}, ${sel.levelLabel}, ${sel.year}, subject "${String(subject).slice(0, 80)}". Pitch them for that year group only (not earlier or later years), use the topic names a teacher of that curriculum would recognise, and cover the main areas of the year. Reply with a JSON array of short strings (each under 60 characters), nothing else.`
+      : `List 6-10 exam-worthy topic names for GES ${subject}, class "${className}"${programme && programme !== "Core Subjects" ? ` (${programme} programme)` : ""}${strand ? `, within the strand "${strand}"` : ""}. Return ONLY a JSON array of short topic-name strings, nothing else.`;
+    const raw = await callAI(env, "You output only valid JSON arrays of strings, nothing else.", prompt, sel.ok ? 700 : 500, 15000);
+    const topics = JSON.parse(raw.match(/\[[\s\S]*\]/)?.[0] || "[]").filter(t => typeof t === "string").map(t => t.trim().slice(0, 80)).filter(Boolean).slice(0, 14);
     return jsonResp({ topics });
   } catch {
     return jsonResp({ topics: [] });
@@ -561,7 +566,7 @@ async function drawFigureInner(body, env) {
   if (NEEDS_REAL_PICTURE.test(`${description} ${context.slice(0, 300)}`)) {
     return jsonResp({ error: "Maps and photographs can't be drawn accurately by AI. Add your own picture for this figure.", reason: "needs_picture" }, 422);
   }
-  const subject = clean(body.subject, 60), className = clean(body.className, 30);
+  const subject = clean(body.subject, 60), className = clean(body.className, 40);
   const brief = `Subject: ${subject || "(not specified)"}${className ? `, ${className}` : ""}\nFigure to draw: ${description}${context ? `\n${context}` : ""}`;
   const t0 = Date.now(), left = () => FIGURE_BUDGET_MS - (Date.now() - t0);
 
@@ -615,7 +620,7 @@ async function drawFigureInner(body, env) {
  */
 async function handleRegenerateQuestion(body, env, user) {
   const clean = (v, n) => String(v ?? "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
-  const subject = clean(body.subject, 60), className = clean(body.className, 30);
+  const subject = clean(body.subject, 60), className = clean(body.className, 40);
   if (!subject || !className) return jsonResp({ error: "Subject and class are required." }, 400);
   if (body.examStyle === "bece" || body.examStyle === "wassce") return jsonResp({ error: "Replacing a single question works for standard papers. For BECE and WASSCE style, regenerate the section instead." }, 400);
   const sec = body.section && typeof body.section === "object" ? body.section : {};
@@ -647,7 +652,7 @@ async function handleRegenerateQuestion(body, env, user) {
   await logReplacement(env, user.sub, { subject, className }, creditCost, tier);   // logged before the AI call so failed attempts count too
   const section = { id: clean(sec.id, 8) || "A", label: clean(sec.label, 60) || "Section", type, questionCount: 1, marksPerQuestion: marks };
   const cfg = {
-    schoolName: "", className, programme: clean(body.programme, 40), subject, term: clean(body.term, 30),
+    schoolName: "", className, curriculum: body.curriculum, programme: clean(body.programme, 40), subject, term: clean(body.term, 30),
     examType: clean(body.examType, 40) || "Class Test", durationMinutes: Number(body.durationMinutes) || 60,
     topics, pastedSyllabus, difficulty: clean(body.difficulty, 20) || "Moderate", languageStyle: clean(body.languageStyle, 20) || "Balanced",
     cognitiveLevels: (Array.isArray(body.cognitiveLevels) ? body.cognitiveLevels : ["Recall", "Application"]).slice(0, 3).map(l => clean(l, 30)),
@@ -767,7 +772,7 @@ async function handleGenerateExamStreaming(body, env, user) {
   }
 
   const aiStrategy = tier === "free" ? callFreeAI : callAI;
-  const bodyWithTierDefaults = { ...body, includeMarkingScheme, ...(isWassce ? { examStyle: "wassce" } : isBece ? { examStyle: "bece", beceScheme: beceProfile.scheme, beceLanguage: beceProfile.language || "" } : { examStyle: "school" }) };
+  const bodyWithTierDefaults = { ...body, includeMarkingScheme, curriculum: (isWassce || isBece) ? undefined : body.curriculum, ...(isWassce ? { examStyle: "wassce" } : isBece ? { examStyle: "bece", beceScheme: beceProfile.scheme, beceLanguage: beceProfile.language || "" } : { examStyle: "school" }) };
 
   const encoder = new TextEncoder();
   // Credits were reserved above. They are given back if the run does not reach the teacher: a failure we catch, OR the browser

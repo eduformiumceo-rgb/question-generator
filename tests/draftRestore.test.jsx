@@ -212,7 +212,7 @@ describe("signing out", () => {
     render(<QuestionsGenerator />);
     await waitFor(() => expect(screen.getByText(/CLASS TEST: Ready/)).toBeTruthy());
     await u.click(screen.getByRole("button", { name: "Menu" }));
-    await u.click(screen.getByRole("menuitem", { name: /Sign out/ }));
+    await u.click(screen.getByRole("button", { name: /Sign out/ }));
     expect(selectFor("Class").value).toBe("");
     expect(screen.queryByText(/CLASS TEST: Ready/)).toBeNull();
     await waitFor(() => expect(localStorage.getItem(WIZARD_KEY)).toBeNull(), { timeout: 3000 });
