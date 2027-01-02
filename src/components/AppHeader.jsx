@@ -8,6 +8,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { F, S } from "../sharedStyles.jsx";
 import coinIcon from "../assets/dollar.png";
+import NotificationBell from "./NotificationBell.jsx";
 import { getThemeMode, setThemeMode } from "../theme.js";
 import { HUB_HOME } from "../hubSignIn.js";
 
@@ -173,6 +174,8 @@ export default function AppHeader({ user, creditBalance, toDisplayCredits, onSig
                 <span className="qh-credits-plus" aria-hidden="true">+</span>
               </button>
             )}
+
+            {user && <NotificationBell user={user} />}
 
               <button ref={btnRef} className={`qh-hbg${menuOpen ? " is-open" : ""}`} onClick={(e) => { viaKeyboard.current = e.detail === 0; setMenuOpen((o) => !o); }} aria-label="Menu" aria-expanded={menuOpen}>
                 <span className="qh-avatar">

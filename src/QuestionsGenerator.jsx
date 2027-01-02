@@ -73,6 +73,7 @@ import { getUser, getToken, completePendingGoogleSignIn, signOut } from "./auth.
 import AuthModal from "./AuthModal_upgraded.jsx";
 import { goToHubSignIn } from "./hubSignIn.js";
 import AppHeader from "./components/AppHeader.jsx";
+import { disableNotifications } from "./notify.js";
 import SavedExams from "./components/SavedExams.jsx";
 import { ExamHistory, MAX_SAVED_EXAMS, metaForSave } from "./examHistory.js";
 import InstallPrompt from "./components/InstallPrompt.jsx";
@@ -1099,6 +1100,7 @@ function QuestionsGeneratorInner() {
   const requireLogin = (action) => (user ? action : () => setShowAuthModal(true));
 
   const handleSignOut = () => {
+    disableNotifications();           // this device stops getting alerts; reads the login before it is cleared
     signOut();
     clearAllDrafts();                 // this browser keeps nothing of the account's work in progress
     resetWizard({ paper: true });     // and the next person on this computer starts from a blank page

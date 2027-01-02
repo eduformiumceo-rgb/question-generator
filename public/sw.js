@@ -144,3 +144,24 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("message", (e) => {
   if (e.data === "SKIP_WAITING") self.skipWaiting();
 });
+
+/* A message from the admin arrived (the app may be closed). The open app shows it in the bell, so stay quiet then. */
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    all.forEach((c) => c.postMessage({ type: "sba-notify" }));
+    if (all.some((c) => c.visibilityState === "visible" && c.focused)) return;
+    await self.registration.showNotification(d.title || "Assessment Studio", { body: d.body || "", tag: d.tag || undefined, renotify: !!d.tag, vibrate: [200, 100, 200], icon: "/questions-icon-192.png", badge: "/questions-icon-192.png" });
+  })());
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const c = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).find((w) => new URL(w.url).pathname === "/");   // the app, not a parent report page
+    if (c) { await c.focus(); c.postMessage({ type: "sba-open-notifications" }); }
+    else await self.clients.openWindow("/?open=notifications");
+  })());
+});
